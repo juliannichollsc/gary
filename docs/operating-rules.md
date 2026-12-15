@@ -147,6 +147,9 @@ After any sweep: MERGE (don't overwrite-lose) new survivors. Region-locked lines
          elempleo (Colombia) ships `enabled: false`: when the user's country is CO set `enabled: true`, `modality` ← their accepted
          modality (remoto · hibrido · presencial) and, for on-site/hybrid, `city` ← their city of residence (from their answers).
          Leave its `queries` EMPTY — it maps the whole listing (role-agnostic) and `title_filter` keeps the user's roles.
+         Mixed modality (remote + on-site/hybrid in their city) → one elempleo entry per listing (remoto · hibrido+city ·
+         presencial+city). Its titles are Spanish → `title_filter` must also carry the role families in the user's working
+         languages (e.g. "Desarrollador de Software", "Ingeniero de Software"; negatives "Practicante", "Aprendiz"…).
       4. **Run the scan (0 tokens):** `node engines/scan.mjs` → writes `data/pipeline.md`. (`--dry-run` to preview.)
       5. **Triage** the `data/pipeline.md` offers through the §1 two-way-fit gate; **merge survivors into
          `data/offers-master.md`** (the one canonical map) exactly like every other source.

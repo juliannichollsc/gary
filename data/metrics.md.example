@@ -18,7 +18,8 @@
     main-loop no está instrumentado y solo hizo trabajo de repo, no se imputa al hunt.
   - Sourcing recency: por defecto el hunt filtra ofertas de la última semana (ventana configurable).
   - SOURCES (fixed set, one column each): LinkedIn · Gmail · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover · ATS · Web.
-    (`ATS` = jobs del scanner zero-token de 18 providers `engines/scan.mjs`, aparte de las conexiones WebFetch/CDP.)
+    (`ATS` = jobs del scanner zero-token `engines/scan.mjs` — ATS boards + remote boards + keyword boards SimplyHired /
+    Jooble / elempleo — aparte de las conexiones WebFetch/CDP.)
     (`Web` = ofertas en las PÁGINAS DE LAS EMPRESAS halladas por la búsqueda web del propio LM del usuario, EN la
     sesión — skill `source-web`, sin bots; sus tokens SÍ cuentan en `tokens` porque es trabajo LLM de búsqueda.)
     A source with 0 real jobs still lists 0 (keeps every row parseable with the same shape).
