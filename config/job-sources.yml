@@ -1,0 +1,271 @@
+# GARY — job-sources SCOPE MAP (candidate-agnostic, committed). "Where are the live offers, and how far should GARY look?"
+#
+# The LM reads this at every search request, with the USER's country / city / modality / role family (NotebookLM RAG +
+# onboarding answers — never stored here) and builds the run plan: `node engines/sources-for.mjs --country <ISO2>
+# --modality remote|onsite|hybrid|mixed` prints it (0 tokens, offline). Nothing in this file is about a person.
+# It is ALSO the implementation BACKLOG: every `candidate` is a source worth wiring, ordered by `priority`.
+#
+# Evidence (refresh every ~6 months — markets move). Every site of BOTH lists is accounted for below:
+#   · traffic  = rank in Similarweb "Jobs and Employment", worldwide, Nov 2026 (all 50 ranked sites)
+#                https://www.similarweb.com/top-websites/jobs-and-career/jobs-and-employment/
+#   · postings = NEW jobs in Nov 2026 per board, Techmap/JobDataFeeds (all 80 measured boards)
+#                https://jobdatafeeds.com/data/portals/job-boards
+#   · lead     = named market leader in 2026 industry guides (no hard number)
+#
+# access   = how GARY may read it, within its rules (free only · API or the user's own session · the user logs in ·
+#            block → no same-day retry · never captcha solving / header spoofing / guest-API scraping):
+#   channel     already a GARY channel (engine + skill)                       → just run it
+#   public-api  documented, free, no key                                      → 0-token provider in engines/providers
+#   api-key     official API, free key the USER registers (OS keychain)       → opt-in provider
+#   session     needs the user's login in the automation Chrome (:9333)       → scout with `website-analyzer` (≤3 views, the user consents) → engine
+#   ats         employer-direct ATS host (the portal's own public endpoint)   → engines/web-companies.mjs list provider (Web channel + ATS scan)
+#   employer    a big employer's own careers portal                           → Web channel `--add-portal` (direct offers)
+#   web         public pages only, no API                                     → Web channel (WebSearch/WebFetch + posting-guard) / the user's e-mail alerts
+#   excluded    out of scope — `why` says why (kept so every ranked site is accounted for)
+# remoteOnly = a global board that only lists remote roles (skipped for on-site/hybrid-only users)
+# status   = wired (works today) · candidate (backlog — verify, then wire) · excluded
+# domains of `candidate` rows are the public home pages as best known in 2026-12 — confirm each with website-analyzer before wiring.
+# priority = P1 ≥100k new jobs/month or traffic top-15 · P2 ≥20k or traffic top-50 · P3 the rest (niche / small)
+
+version: 2
+updated: 2026-12-15
+
+# ── 1. Employer-direct ATS hosts (9 of the top-50 job sites by traffic are ATS — the biggest pool of DIRECT offers) ──
+ats:
+  - { host: greenhouse.io,        traffic: 5,  access: ats, status: wired }
+  - { host: smartrecruiters.com,  traffic: 20, access: ats, status: wired, notes: "also jobs.smartrecruiters.com (traffic 23)" }
+  - { host: lever.co,             traffic: 39, access: ats, status: wired, notes: "also jobs.lever.co (traffic 45)" }
+  - { host: myworkdayjobs.com,    access: ats, status: wired, notes: "CXS public API" }
+  - { host: ashbyhq.com,          access: ats, status: wired }
+  - { host: workable.com,         access: ats, status: wired }
+  - { host: recruitee.com,        access: ats, status: wired }
+  - { host: personio.de,          access: ats, status: wired, notes: "XML feed (EU/DACH)" }
+  - { host: teamtailor.com,       access: ats, status: wired, notes: "RSS (Nordics/EU)" }
+  - { host: jobvite.com,          access: ats, status: wired }
+  - { host: dayforcehcm.com,      traffic: 8,  access: ats, status: candidate, priority: P1, route: "the candidate portal's own JSON (verify) → web-companies provider", notes: "Ceridian — large NA/global employers" }
+  - { host: successfactors.eu,    traffic: 12, access: ats, status: candidate, priority: P1, route: "career-site sitemap + JobPosting JSON-LD (already parsed by web-companies) → provider", notes: "SAP — multinationals" }
+  - { host: ultipro.com,          traffic: 17, access: ats, status: candidate, priority: P2, route: "JobBoard LoadSearchResults JSON the board itself calls", notes: "UKG" }
+  - { host: bamboohr.com,         traffic: 24, access: ats, status: candidate, priority: P2, route: "/careers/list = what its careers widget calls", notes: "SMB employers worldwide" }
+  - { host: csod.com,             traffic: 26, access: ats, status: candidate, priority: P2, route: "Cornerstone career site JSON (verify)", notes: "enterprise" }
+  - { host: taleo.net,            traffic: 48, access: ats, status: candidate, priority: P2, route: "careersection pages / Oracle Recruiting Cloud REST the portal calls", notes: "Oracle" }
+  - { host: icims.com,            access: ats, status: candidate, priority: P3, route: "portal JSON (verify)", notes: "enterprise US" }
+  - { host: gupy.io,              access: ats, status: candidate, priority: P2, route: "portal API (undocumented — verify stability)", notes: "Brazil's main ATS" }
+
+# ── 2. Big employers' OWN career portals in the traffic top-50 (direct offers, huge volume) ──────────────────────────
+employers:
+  - { name: Walmart,         domain: careers.walmart.com,  traffic: 35, access: employer, status: candidate, priority: P2, route: "Web channel --add-portal (Workday-backed)" }
+  - { name: Amazon,          domain: amazon.jobs,          traffic: 38, access: employer, status: candidate, priority: P2, route: "amazon.jobs search JSON the site itself calls (verify) / --add-portal" }
+  - { name: Lidl,            domain: lidl.com,             traffic: 30, access: employer, status: candidate, priority: P2, route: "--add-portal (EU retail, every country)" }
+  - { name: Cox Automotive,  domain: coxautoinc.com,       traffic: 25, access: employer, status: candidate, priority: P3, route: "--add-portal (US)" }
+  - { name: Grupo Boticário, domain: grupoboticario.com.br, traffic: 42, access: employer, status: candidate, priority: P3, route: "--add-portal (BR)" }
+
+# ── 3. Global, remote-first and multi-country boards ────────────────────────────────────────────────────────────────
+global:
+  - { name: LinkedIn,          domain: linkedin.com,       access: channel, status: wired, notes: "strict daily budget; guest API never" }
+  - { name: Indeed,            domain: indeed.com,         traffic: 1, access: channel, status: wired, notes: "country site = the user's (indeedHost)" }
+  - { name: Glassdoor,         domain: glassdoor.com,      traffic: 15, access: channel, status: wired, notes: "map only" }
+  - { name: Himalayas, remoteOnly: true,         domain: himalayas.app,      postings: 82300, access: channel, status: wired, notes: "largest remote pool (Nov 2026)" }
+  - { name: Remotive, remoteOnly: true,          domain: remotive.com,       postings: 43700, access: channel, status: wired }
+  - { name: We Work Remotely, remoteOnly: true,  domain: weworkremotely.com, access: channel, status: wired }
+  - { name: Remote OK, remoteOnly: true,         domain: remoteok.com,       postings: 420, access: channel, status: wired }
+  - { name: "Working Nomads / Jobspresso / Jobicy / The Muse", remoteOnly: true, domain: various, access: channel, status: wired }
+  - { name: Dover,             domain: jobs.dover.com,     access: channel, status: wired, notes: "map only" }
+  - { name: SimplyHired,       domain: simplyhired.com,    postings: 480500, access: channel, status: wired, notes: "#1 by postings — scan.mjs provider `simplyhired` (public /search pages, results JSON, no login/key; queries = the CV titles)" }
+  - { name: Jooble,            domain: jooble.org,         traffic: 11, access: api-key, status: wired, notes: "~70 countries — scan.mjs provider `jooble`; OPTIONAL: runs only with the user's own free key (per country site, docs/api-keys.md)" }
+  - { name: Built In,          domain: builtin.com,        postings: 40700, access: web, status: candidate, priority: P2, route: "links out to employer ATS → Web channel harvests the ATS" }
+  - { name: Wellfound,         domain: wellfound.com,      postings: 13400, access: session, status: candidate, priority: P2, notes: "startups US + remote" }
+  - { name: eFinancialCareers, domain: efinancialcareers.com, postings: 22500, access: session, status: candidate, priority: P2, notes: "finance — UK/US/HK/SG" }
+  - { name: HN Who is hiring,  domain: news.ycombinator.com, access: public-api, status: candidate, priority: P3, route: "hn.algolia.com public API — monthly thread, employers post directly" }
+  - { name: Arbeitnow,         domain: arbeitnow.com,      access: public-api, status: candidate, priority: P3, route: "documented free API (DE/EU + remote, visa filter)" }
+  - { name: EURAXESS,          domain: euraxess.ec.europa.eu, postings: 562, access: web, status: candidate, priority: P3, notes: "EU research positions" }
+  - { name: SwissDevJobs,      domain: swissdevjobs.ch,    postings: 435, access: web, status: candidate, priority: P3, notes: "tech, salary-transparent" }
+
+# ── 4. By country (ISO-3166 alpha-2). Order = where the live offers are. The user's country decides which block runs;
+#       remote users ALSO get `global` + their region's wired neighbours; on-site/hybrid users get their country only. ──
+countries:
+  # ---------- Latin America ----------
+  CO:
+    - { name: Computrabajo, domain: co.computrabajo.com, traffic: 3, postings: 256700, access: channel, status: wired, notes: "LATAM #1 (CO 27% of its postings)" }
+    - { name: Hireline,     domain: hireline.io,      access: channel, status: wired, notes: "remoto-co filter" }
+    - { name: GetOnBoard,   domain: getonbrd.com,     access: channel, status: wired, notes: "tech LATAM" }
+    - { name: elempleo,     domain: elempleo.com,     access: channel, status: wired, notes: "scan.mjs provider `elempleo` — ROLE-AGNOSTIC: walks the whole public listing of the user's modality/city (/co/ofertas-empleo[/<city>]/modalidad-<m>/<page>, newest first) until a card is >7 days; no login (applying needs the user's account → apply: manual); its search API is 401 → not used. Live 2026-12-15: remote = 120 read / 107 ≤7 d in 6 pages. Enable in portals.yml when the user's country is CO" }
+    - { name: Magneto,      domain: magneto365.com,   access: session, status: candidate, priority: P3 }
+  MX:
+    - { name: Computrabajo, domain: mx.computrabajo.com, postings: 114500, access: channel, status: wired, notes: "country #1 by postings" }
+    - { name: Hireline,     domain: hireline.io,      access: channel, status: wired }
+    - { name: OCC Mundial,  domain: occ.com.mx,       postings: 25200, access: session, status: candidate, priority: P2 }
+    - { name: Bumeran MX,   domain: bumeran.com.mx,   access: session, status: candidate, priority: P3 }
+  AR:
+    - { name: Computrabajo, domain: ar.computrabajo.com, access: channel, status: wired }
+    - { name: GetOnBoard,   domain: getonbrd.com,     access: channel, status: wired }
+    - { name: Bumeran,      domain: bumeran.com.ar,   access: session, status: candidate, priority: P2, notes: "market leader (Jobint group — same engine also serves ZonaJobs, Laborum, Konzerta, Multitrabajos)" }
+    - { name: ZonaJobs,     domain: zonajobs.com.ar,  access: session, status: candidate, priority: P3 }
+  CL:
+    - { name: Computrabajo, domain: cl.computrabajo.com, access: channel, status: wired, notes: "CL 14% of its postings" }
+    - { name: GetOnBoard,   domain: getonbrd.com,     access: channel, status: wired, notes: "born in Chile — tech" }
+    - { name: Chiletrabajos, domain: chiletrabajos.cl, postings: 16500, access: session, status: candidate, priority: P2 }
+    - { name: Laborum,      domain: laborum.cl,       access: session, status: candidate, priority: P3, notes: "Jobint engine" }
+    - { name: Trabajando,   domain: trabajando.com,   access: session, status: candidate, priority: P3 }
+  PE:
+    - { name: Computrabajo, domain: pe.computrabajo.com, access: channel, status: wired, notes: "PE 28% of its postings — #1" }
+    - { name: Bumeran PE,   domain: bumeran.com.pe,   access: session, status: candidate, priority: P3, notes: "Jobint engine" }
+  EC:
+    - { name: Computrabajo, domain: ec.computrabajo.com, access: channel, status: wired }
+    - { name: Multitrabajos, domain: multitrabajos.com, access: session, status: candidate, priority: P3, notes: "Jobint engine" }
+  BR:
+    - { name: Indeed BR,    domain: br.indeed.com,    access: channel, status: wired }
+    - { name: Catho,        domain: catho.com.br,     postings: 96000, access: session, status: candidate, priority: P1, notes: "country #1 by postings" }
+    - { name: InfoJobs BR,  domain: infojobs.com.br,  traffic: 37, postings: 7700, access: session, status: candidate, priority: P2 }
+    - { name: Gupy,         domain: gupy.io,          access: ats, status: candidate, priority: P2, notes: "see ats" }
+    - { name: Vagas,        domain: vagas.com.br,     access: session, status: candidate, priority: P3 }
+  # ---------- North America ----------
+  US:
+    - { name: Indeed,       domain: indeed.com,       traffic: 1, access: channel, status: wired }
+    - { name: Dice,         domain: dice.com,         postings: 91100, access: channel, status: wired, notes: "tech; in-platform apply" }
+    - { name: DEJobs (DirectEmployers .jobs), domain: dejobs.org, postings: 315300, access: web, status: candidate, priority: P1, route: "links to employer sites → Web channel; check the National Labor Exchange feed terms" }
+    - { name: ZipRecruiter, domain: ziprecruiter.com, traffic: 13, access: session, status: candidate, priority: P1 }
+    - { name: WayUp,        domain: wayup.com,        postings: 98300, access: session, status: candidate, priority: P2, notes: "internships / early career" }
+    - { name: Built In,     domain: builtin.com,      postings: 40700, access: web, status: candidate, priority: P2 }
+    - { name: governmentjobs.com, domain: governmentjobs.com, traffic: 47, access: web, status: candidate, priority: P2, notes: "state/local government (NEOGOV)" }
+    - { name: USAJobs,      domain: usajobs.gov,      access: api-key, status: candidate, priority: P2, notes: "federal; free key" }
+    - { name: SchoolSpring, domain: schoolspring.com, postings: 7100, access: web, status: candidate, priority: P3, notes: "K-12 education" }
+  CA:
+    - { name: Indeed CA,    domain: ca.indeed.com,    access: channel, status: wired }
+    - { name: Jobs.ca,      domain: jobs.ca,          postings: 145300, access: session, status: candidate, priority: P1, notes: "country #1 by postings" }
+    - { name: Job Bank,     domain: jobbank.gc.ca,    access: web, status: candidate, priority: P2, notes: "Government of Canada (check its open-data feed)" }
+    - { name: Apply to Education, domain: applytoeducation.com, postings: 1800, access: session, status: candidate, priority: P3 }
+  # ---------- Europe ----------
+  ES:
+    - { name: Indeed ES,    domain: es.indeed.com,    access: channel, status: wired }
+    - { name: InfoJobs,     domain: infojobs.net,     traffic: 50, access: session, status: candidate, priority: P2, notes: "market leader (Redarbor — same group as Computrabajo)" }
+    - { name: TecnoEmpleo,  domain: tecnoempleo.com,  postings: 820, access: session, status: candidate, priority: P3, notes: "tech" }
+  FR:
+    - { name: Indeed FR,    domain: fr.indeed.com,    access: channel, status: wired }
+    - { name: HelloWork,    domain: hellowork.com,    traffic: 36, postings: 480200, access: session, status: candidate, priority: P1, notes: "France #1 by postings" }
+    - { name: France Travail, domain: francetravail.fr, traffic: 9, access: api-key, status: candidate, priority: P1, notes: "public employment service; official API with registration" }
+    - { name: Welcome to the Jungle, domain: welcometothejungle.com, access: session, status: candidate, priority: P2 }
+    - { name: FHF emploi,   domain: emploi.fhf.fr,    postings: 3500, access: web, status: candidate, priority: P3, notes: "public hospitals" }
+  DE:
+    - { name: Bundesagentur für Arbeit, domain: arbeitsagentur.de, traffic: 6, access: web, status: candidate, priority: P1, route: "no official job API (only a community-reverse-engineered key) → public pages / ask the agency for access" }
+    - { name: StepStone,    domain: stepstone.de,     postings: 118600, access: session, status: candidate, priority: P1, notes: "DACH leader" }
+    - { name: meinestadt.de, domain: meinestadt.de,   postings: 50600, access: session, status: candidate, priority: P2 }
+    - { name: Stellenanzeigen.de, domain: stellenanzeigen.de, postings: 12400, access: session, status: candidate, priority: P3 }
+    - { name: JobNinja,     domain: jobninja.com,     postings: 9900, access: session, status: candidate, priority: P3 }
+    - { name: Xing,         domain: xing.com,         access: session, status: candidate, priority: P3 }
+    - { name: service.bund.de, domain: service.bund.de, postings: 1400, access: web, status: candidate, priority: P3, notes: "federal government" }
+    - { name: INTERAMT,     domain: interamt.de,      access: web, status: candidate, priority: P3, notes: "public administration" }
+  UK:
+    - { name: Indeed UK,    domain: uk.indeed.com,    access: channel, status: wired }
+    - { name: Reed,         domain: reed.co.uk,       postings: 109700, access: api-key, status: candidate, priority: P1, notes: "official API, free key" }
+    - { name: Totaljobs,    domain: totaljobs.com,    postings: 8400, access: session, status: candidate, priority: P3 }
+    - { name: jobs.ac.uk,   domain: jobs.ac.uk,       postings: 1500, access: web, status: candidate, priority: P3, notes: "academic / research" }
+    - { name: Eteach,       domain: eteach.com,       postings: 1400, access: session, status: candidate, priority: P3, notes: "education" }
+    - { name: Myjobscotland, domain: myjobscotland.gov.uk, postings: 1100, access: web, status: candidate, priority: P3, notes: "public sector" }
+  PT:
+    - { name: Net-Empregos, domain: net-empregos.com, access: session, status: candidate, priority: P3 }
+    - { name: ITJobs.pt,    domain: itjobs.pt,        access: session, status: candidate, priority: P3, notes: "tech" }
+  IT:
+    - { name: Indeed IT,    domain: it.indeed.com,    access: channel, status: wired }
+    - { name: InfoJobs IT,  domain: infojobs.it,      access: session, status: candidate, priority: P3 }
+  NL:
+    - { name: Indeed NL,    domain: nl.indeed.com,    access: channel, status: wired }
+    - { name: Nationale Vacaturebank, domain: nationalevacaturebank.nl, postings: 77, access: session, status: candidate, priority: P3 }
+  PL:
+    - { name: SolidJobs,    domain: solid.jobs,       access: channel, status: wired, notes: "ATS scan feed" }
+    - { name: Pracuj.pl,    domain: pracuj.pl,        traffic: 49, access: session, status: candidate, priority: P2, notes: "market leader" }
+    - { name: Just Join IT, domain: justjoin.it,      postings: 15100, access: session, status: candidate, priority: P2, notes: "tech" }
+    - { name: No Fluff Jobs, domain: nofluffjobs.com, postings: 1600, access: session, status: candidate, priority: P3, notes: "tech, PL/HU" }
+    - { name: OLX Praca,    domain: olx.pl,           postings: 6200, access: web, status: candidate, priority: P3, notes: "classifieds — PL/UA/RO" }
+  CH:
+    - { name: jobs.ch (JobCloud), domain: jobs.ch,    postings: 30400, access: session, status: candidate, priority: P2 }
+    - { name: Ictjobs.ch,   domain: ictjobs.ch,       postings: 162, access: session, status: candidate, priority: P3, notes: "IT" }
+  AT:
+    - { name: karriere.at,  domain: karriere.at,      postings: 10900, access: session, status: candidate, priority: P3 }
+  "NO":
+    - { name: FINN Jobb,    domain: finn.no,          postings: 9000, access: session, status: candidate, priority: P3 }
+  SE:
+    - { name: Jobbsafari,   domain: jobbsafari.se,    postings: 44800, access: web, status: candidate, priority: P2, notes: "aggregator SE/FI" }
+  LV:
+    - { name: CV-Online,    domain: cv.lv,            postings: 1900, access: session, status: candidate, priority: P3, notes: "Baltics LV/LT/EE" }
+  HR:
+    - { name: MojPosao,     domain: moj-posao.net,    postings: 1200, access: session, status: candidate, priority: P3, notes: "HR/BA/MK" }
+  UA:
+    - { name: robota.ua,    domain: robota.ua,        postings: 25900, access: session, status: candidate, priority: P2 }
+    - { name: work.ua,      domain: work.ua,          traffic: 46, access: session, status: candidate, priority: P2 }
+  TR:
+    - { name: Eleman.net,   domain: eleman.net,       postings: 6000, access: session, status: candidate, priority: P3 }
+    - { name: SecretCV,     domain: secretcv.com,     postings: 1400, access: session, status: candidate, priority: P3 }
+  RU:
+    - { name: HeadHunter,   domain: hh.ru,            traffic: 2, postings: 128600, access: public-api, status: candidate, priority: P1, route: "official public API api.hh.ru (dev.hh.ru) — verify terms + sanctions/compliance for the user's country", notes: "RU 70% · KZ 13% · BY 8% · UZ 6% — also serves Central Asia" }
+  # ---------- Middle East & Africa ----------
+  IL:
+    - { name: AllJobs,      domain: alljobs.co.il,    postings: 44400, access: session, status: candidate, priority: P2 }
+    - { name: Drushim,      domain: drushim.co.il,    postings: 15600, access: session, status: candidate, priority: P3 }
+    - { name: JobMaster,    domain: jobmaster.co.il,  postings: 1200, access: session, status: candidate, priority: P3 }
+  ZA:
+    - { name: Job Mail,     domain: jobmail.co.za,    postings: 9100, access: session, status: candidate, priority: P3 }
+    - { name: StepStone ZA (Pnet), domain: pnet.co.za, access: session, status: candidate, priority: P3, notes: "StepStone ZA = 11% of StepStone postings" }
+  NG:
+    - { name: Jobberman,    domain: jobberman.com,    postings: 9500, access: session, status: candidate, priority: P3, notes: "NG/GH" }
+    - { name: HotNigerianJobs, domain: hotnigerianjobs.com, postings: 8900, access: web, status: candidate, priority: P3 }
+    - { name: Jobs in Nigeria, domain: jobsinnigeria.careers, postings: 1300, access: web, status: candidate, priority: P3 }
+  KE:
+    - { name: BrighterMonday, domain: brightermonday.co.ke, postings: 3100, access: session, status: candidate, priority: P3, notes: "KE/UG" }
+  CI:
+    - { name: Go Africa Online, domain: goafricaonline.com, postings: 221, access: web, status: candidate, priority: P3, notes: "francophone West Africa" }
+  # ---------- Asia-Pacific ----------
+  IN:
+    - { name: Naukri,       domain: naukri.com,       traffic: 10, postings: 35900, access: session, status: candidate, priority: P1, notes: "market leader by traffic" }
+    - { name: Foundit,      domain: foundit.in,       postings: 265000, access: session, status: candidate, priority: P1, notes: "IN/SG/PH/AE/MY" }
+    - { name: Apna,         domain: apna.co,          postings: 114700, access: session, status: candidate, priority: P1, notes: "frontline / blue-collar" }
+    - { name: Shine,        domain: shine.com,        postings: 6700, access: session, status: candidate, priority: P3 }
+    - { name: Hirist,       domain: hirist.tech,      postings: 5000, access: session, status: candidate, priority: P3, notes: "tech / product" }
+    - { name: SSC / IBPS (government exams), domain: ssc.gov.in, traffic: 18, access: web, status: candidate, priority: P3, notes: "recruitment exams, not applications — inform only (also ibps.in traffic 44)" }
+  BD:
+    - { name: Bdjobs,       domain: bdjobs.com,       postings: 3600, access: session, status: candidate, priority: P3 }
+  AU:
+    - { name: Indeed AU,    domain: au.indeed.com,    access: channel, status: wired }
+    - { name: SEEK,         domain: seek.com.au,      traffic: 4, postings: 93900, access: session, status: candidate, priority: P1, notes: "also SG/ID/MY/HK/NZ" }
+  SG:
+    - { name: JobStreet,    domain: jobstreet.com,    traffic: 21, access: session, status: candidate, priority: P2, notes: "SEA (SG/MY/PH/ID) — SEEK group" }
+  ID:
+    - { name: KitaLulus,    domain: kitalulus.com,    postings: 2200, access: session, status: candidate, priority: P3, notes: "entry level" }
+  VN:
+    - { name: CareerViet,   domain: careerviet.vn,    postings: 10000, access: session, status: candidate, priority: P3 }
+  JP:
+    - { name: Indeed JP,    domain: jp.indeed.com,    access: channel, status: wired }
+    - { name: 求人ボックス (Kyujinbox), domain: kyujinbox.com, traffic: 7, access: web, status: candidate, priority: P1, notes: "aggregator" }
+    - { name: Doda,         domain: doda.jp,          traffic: 27, postings: 130100, access: session, status: candidate, priority: P1 }
+    - { name: Townwork,     domain: townwork.net,     traffic: 33, access: session, status: candidate, priority: P2, notes: "part-time" }
+    - { name: BizReach,     domain: bizreach.jp,      traffic: 43, access: session, status: candidate, priority: P2, notes: "mid/senior" }
+  KR:
+    - { name: JobKorea,     domain: jobkorea.co.kr,   traffic: 28, postings: 132400, access: session, status: candidate, priority: P1 }
+    - { name: Saramin,      domain: saramin.co.kr,    traffic: 16, postings: 110100, access: session, status: candidate, priority: P1 }
+    - { name: Wanted,       domain: wanted.co.kr,     postings: 4200, access: session, status: candidate, priority: P3, notes: "IT / startups" }
+    - { name: Albamon,      domain: albamon.com,      postings: 1200, access: session, status: candidate, priority: P3, notes: "part-time" }
+  TW:
+    - { name: "104 Job Bank", domain: 104.com.tw,     traffic: 31, access: session, status: candidate, priority: P2 }
+    - { name: Yes123,       domain: yes123.com.tw,    postings: 1500, access: session, status: candidate, priority: P3 }
+  CN:
+    - { name: Zhaopin,      domain: zhaopin.com,      postings: 197300, access: session, status: candidate, priority: P1, route: "Chinese-language, China phone login — only for users who live/work there" }
+    - { name: Liepin,       domain: liepin.com,       postings: 96700, access: session, status: candidate, priority: P2, notes: "mid/senior" }
+    - { name: eChinaCities, domain: echinacities.com, postings: 531, access: web, status: candidate, priority: P3, notes: "jobs for foreigners in China" }
+  LK:
+    - { name: Topjobs.lk,   domain: topjobs.lk,       postings: 13, access: web, status: candidate, priority: P3 }
+
+# ── 5. Ranked sites that are NOT job sources (kept so every ranked site is accounted for) ─────────────────────────────
+excluded:
+  - { domain: appcast.io,      traffic: 22, why: "programmatic job-ad network (click redirects), not a board — its ads land on the employers' ATS already covered" }
+  - { domain: mercor.com,      traffic: 19, why: "talent marketplace / AI-training gigs for undisclosed clients — not an employer (source-web §4)" }
+  - { domain: jobleads.com,    traffic: 29, why: "paid lead-gen aggregator (free-only policy) — revisit only if a free tier is confirmed" }
+  - { domain: thenaukriadda.in, traffic: 32, why: "government-job news blog, not postings" }
+  - { domain: urssaf.fr,       traffic: 40, why: "French social-security agency (miscategorized)" }
+  - { domain: joongang.co.kr,  traffic: 14, why: "news portal (miscategorized)" }
+  - { domain: pirlotv.la,      traffic: 41, why: "streaming site (miscategorized)" }
+  - { domain: 74.ru,           traffic: 34, why: "city news portal of Chelyabinsk (miscategorized)" }
+  - { domain: jobinmoscow.ru,  postings: 12, why: "tiny regional board — hh.ru covers it" }
+  - { domain: chinahr.com,     postings: 16, why: "near-empty (16 new jobs/month) — Zhaopin/Liepin cover China" }
+  - { domain: flexjobs.com,    why: "paid subscription (free-only policy)" }
+  - { domain: careerbuilder.com, postings: 40600, why: "verified 2026-12-15: job search redirects to the home page (US board wound down) — revisit its DE/FR/VN/GR sites only by country" }
+  - { domain: adzuna.com,      why: "verified 2026-12-15: the API is no longer free — a new account gets 25 test calls, then API Access needs a card + paid plan (one GARY run = up to 32 calls). Free-only policy" }
+  - { domain: landing.jobs,    why: "verified 2026-12-15: robots.txt disallows /api/ and /jobs/search — GARY honors robots" }

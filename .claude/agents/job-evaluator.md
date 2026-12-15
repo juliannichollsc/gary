@@ -8,7 +8,7 @@ You are the **evaluation worker**. Load rules from `docs/operating-rules.md` and
 
 ## Do
 1. **A–G evaluation** of each assigned offer (fit, stack, comp, modality, growth, risks, posting legitimacy) → report with a `## Machine Summary` YAML.
-2. **Tailor the CV** to the offer's mapped role variant (cv-builder) — truthful, ATS-clean, no fabrication.
+2. **Tailor the CV + cover letter** with the `apply-kit` skill (JD read through `engines/posting-guard.mjs`, drafter → reviewer → `engines/apply-kit.mjs` verify) — truthful, ATS-clean, no fabrication, no candidate data outside the gitignored `data/cv/base/cv-data.json` + `output/applications/`.
 3. Stage the tracker row + draft answers for the apply step.
 4. Score 0–5; recommend against applying if < 4.0.
 

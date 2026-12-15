@@ -16,7 +16,11 @@
   - Score: 0–5 two-way-fit vs the candidate's role/skill map (data/cv/base/gary-context.md + RAG).
     Only ≥4.0 are "apply"; 3.5–3.9 are "review"; <3.5 collapse into a one-line "discard".
     COMP handling per the candidate's preference (DATA) — common case: informational, never a filter/penalty.
-  - Status boxes:  [ ] = pending · [x] = applied / closed / skip · [~] = flag.
+  - Status boxes:  [ ] = pending · [x] = applied / closed / skip · [~] = flag · [>] = activa (replied / interviewing)
+                   · [+] = contratado · [-] = rechazado. The user sets [>]/[+]/[-] from the app (Rust set_offer_status);
+                   [>]/[+]/[-] rows are NEVER purged by the weekly freshness purge.
+  - Notes may end with ` · kit: output/applications/<slug>/` (skill apply-kit — the app shows its CV/letter) and
+    ` · etapa: <stage> <date>` (skill interview-prep). Never candidate data in a row.
   - Region-locked lines (US/UK/EU/India/…-only, E-Verify/work-auth, hybrid/on-site elsewhere) are
     DELETED unless the offer explicitly offers visa sponsorship. Closed/expired = [x].
   - Row format:  - [ ] **{Company}** — {Role} — {score} — {url} — {channel} — {notes / status}
@@ -29,7 +33,7 @@
 
 # Offers Master — every offer to apply to (consolidated, all channels)
 
-> Single canonical doc, persists across sessions. `[ ]` pending · `[x]` applied/closed/skip · `[~]` flag. **Mark on apply.** Last updated: **{{DATE}}**.
+> Single canonical doc, persists across sessions. `[ ]` pending · `[x]` applied/closed/skip · `[~]` flag · `[>]` activa · `[+]` contratado · `[-]` rechazado. **Mark on apply.** Last updated: **{{DATE}}**.
 
 ## Session metrics ({{DATE}})
 

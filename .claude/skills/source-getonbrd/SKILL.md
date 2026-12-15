@@ -37,7 +37,7 @@ the one debug Chrome, serialized with the other CDP nodes). Apply is a profile-b
 - **Dead posting:** a **404** on `links.public_url` = the posting is gone → drop it.
 
 ### (2) AUTOMATION — source engine + one-click apply (open-and-hand-off, 0% auto-fill)
-- **Logged-in engine:** `engines/getonbrd-matches.mjs` — drives the debug Chrome (`:9333`, DATA) to
+- **Logged-in engine:** `engines/getonbrd-matches.mjs --places "<country>|<region>|<city>" [--min <the user's floor>]` (both are the USER's answers from the RAG — no default country, no default salary; without `--places` it falls back to the generated `config/easyapply-filter.json` locations) — drives the debug Chrome (`:9333`, DATA) to
   the `/myjobs` "Jobs for you" feed, sets the filter chips, pages with **"Load more jobs"**, applies
   the card pre-filter, and reads each survivor's JD over CDP. `--max-loads` / `--days` control the
   early-stop (see Pagination).

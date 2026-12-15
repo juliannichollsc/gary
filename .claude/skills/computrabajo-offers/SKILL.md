@@ -37,7 +37,7 @@ Computrabajo encodes the query in the URL PATH, not query params. Confirmed patt
 - **Keyword:** `https://co.computrabajo.com/empleos-de-{keyword}` — e.g. `/empleos-de-react`
   (returned 62 React offers), `/empleos-de-desarrollador-de-software`.
 - **Keyword + location:** `https://co.computrabajo.com/trabajo-de-{keyword}-en-{place}` — e.g.
-  `...-de-desarrollador-de-software-en-antioquia`, `...-en-bogota-dc`, `...-en-{the candidate's city}`,
+  `...-de-{keyword}-en-{region}`, `...-en-{the candidate's city}`,
   **`...-en-teletrabajo` (remote)**.
 - **PITFALL:** the bare `/trabajo-de-desarrollo` URL matches the Spanish word *desarrollo*
   (business/HR/product development), NOT software — it returns mechanical engineers, SDRs, HR

@@ -8,6 +8,8 @@
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { acquireSiteLock } from './_site-lock.mjs';
+import * as LG from './_linkedin-guard.mjs';
+LG.refuseIfBlocked();                    // a LinkedIn block earlier today (any LinkedIn engine) → exit 3, no same-day retry
 await acquireSiteLock('linkedin.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
 
 const listFile = process.argv[2];
@@ -26,6 +28,7 @@ for (let i = 0; i < urls.length; i++) {
   const url = urls[i];
   const rec = { url, title: '', company: '', location: '', closed: false, snippet: '' };
   try {
+    LG.spend('views');                     // counts in the DAILY LinkedIn budget shared with linkedin-scan
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForTimeout(2500);
     rec.title = await page.locator('h1').first().innerText({ timeout: 8000 }).catch(() => '');

@@ -38,8 +38,8 @@ mentally apply this map:
 | `data/applications.md` (upstream 9-col TSV tracker + `reports/`) | `data/offers-master.md` (the one scored map) + `data/orchestrator-state.md`; **no reports/, no TSV pipeline** |
 | Auto-submit was the prototype's stated wish | **Never auto-submit** — the harness blocks unsupervised outbound submission; fill to Submit and STOP (see §6) |
 
-**Candidate-specific residue to ignore at runtime:** the legacy skills still say "Julián", "Medellín",
-"AWS=0", "B2", "Brave", `+57`, etc. Those are *examples of the methodology*, not GARY data. The real
+**Candidate-specific residue:** scrubbed (audit 2026-12-09 — no names, cities, stack, salary floors or language
+levels of any person remain in engines/skills/docs; tests use neutral sample places). The real
 answers come from the NotebookLM RAG + `config/apply-fieldmap.json` (which GARY ships as a
 `{{PLACEHOLDER}}` template).
 
@@ -88,8 +88,8 @@ Every offer must pass ALL of it during triage (thresholds are DATA in `profile.y
 - **Modality/location:** remote-worldwide · remote-LATAM-incl-candidate-country · on-site/hybrid **in
   the candidate's city** · OR explicit **visa sponsorship**. Region-locked otherwise → **delete the
   line** from the master doc (don't keep as discard).
-- **Language:** Spanish or English only. Other-language JD/screening → discard. If English is B2,
-  reject C1/C2-mandatory roles.
+- **Language:** only the user's working languages (DATA). Other-language JD/screening → discard. Reject
+  roles mandating a level above the user's declared one.
 - **Profile fit:** match the real stack (RAG). Reject gap-core roles (a gap skill as the *core*
   requirement), backend-specialist over-asks (total YOE ≠ domain YOE), non-eng roles (UI/UX, PM,
   QA/SDET, pure data/ML, management-only). An "AI tools / Claude Code" mention does NOT rescue them.
@@ -236,7 +236,7 @@ Recurring screening-field answers: `data/easyapply-questions.md`. Company dedup:
 ### 4.5 Computrabajo (Colombia / LATAM) — WebFetch source + FULLY AUTOMATIC apply (`engines/computrabajo-apply.mjs`)
 - **Sourcing (anonymous WebFetch, parallelizes):** query is in the URL PATH, not params.
   - Keyword: `https://co.computrabajo.com/empleos-de-{keyword}` (e.g. `/empleos-de-react`).
-  - Keyword+place: `https://co.computrabajo.com/trabajo-de-{keyword}-en-{place}` (…`-en-medellin`,
+  - Keyword+place: `https://co.computrabajo.com/trabajo-de-{keyword}-en-{place}` (…`-en-{city}`,
     …`-en-teletrabajo` for remote).
   - **PITFALL:** bare `/trabajo-de-desarrollo` matches Spanish "desarrollo" (business/HR), NOT
     software → always use a software keyword (`desarrollador-de-software`, `react`, `frontend`,
@@ -354,13 +354,12 @@ invent an apply path.
   Submit step. Don't re-promise auto-submit; explain the gate.
   > ⚠️ The legacy `chrome-autoapply` skill has a stray "Click Submit button" line — it is **wrong for
   > GARY** and overridden here and by `operating-rules.md §6`. Fill-to-Submit-and-STOP is authoritative.
-- **CV tailoring:** `node engines/cv-builder.mjs --variant {fullstack|frontend|backend} --company
-  "{Name}" --format a4` → `docs/roles/{variant}/`. Truthful, ATS-clean, traces to a mapped role + the
-  base CV (never invented).
-- **CV cleanup (MANDATORY):** per-offer CVs are throwaway. **After the CV is created for an ATS AND the
-  application is confirmed submitted (any site) — DELETE the generated per-offer document** from BOTH
-  `docs/roles/{variant}/` and `output/`. Keep only base/role templates. `cv-builder.mjs` regenerates on
-  demand — nothing is lost.
+- **CV + cover letter:** skill `apply-kit` → `node engines/apply-kit.mjs --kit output/applications/<slug>/kit.json`
+  (verified: pages, ATS text layer, keywords, echo traps); variant-only `node engines/cv-builder.mjs --variant
+  {role-family} --company "{Name}" --format a4` → `output/cv-variants/`. Truthful, ATS-clean, traces to a mapped
+  role + the base CV data (`data/cv/base/cv-data.json`, gitignored, from the RAG — never in code).
+- **CV cleanup (MANDATORY):** per-offer PDFs are throwaway — see operating-rules §6 (delete after submission; keep
+  the kit's text files while the offer is applied/activa). `apply-kit.mjs` regenerates on demand.
 
 ---
 
@@ -414,11 +413,12 @@ positive number.
 | `easyapply-batch.mjs` | batch fill → Submit (skip-on-unknown) |
 | `apply-assist.mjs` | OAuth/profile-board apply hand-off |
 | `apply-fields.mjs` | field engine (`answerFor`/`fillForm`/`learn`) |
-| `cv-builder.mjs` | per-offer tailored CV (variant × company) |
+| `apply-kit.mjs` · `verify-cv.mjs` · `cv-builder.mjs` | per-offer CV + cover letter (kit) · ATS check · variant-only CV |
+| `posting-guard.mjs` | JD integrity gate (hidden text, invisible alphabets, injection lines) |
 | `inspect-session-site.mjs` | classify a new board (website-analyzer) |
 | `learn-forms.mjs` / `read-fields.mjs` / `jd.mjs` / `linkedin-enrich.mjs` | form-map + JD helpers |
 | `check-liveness.mjs` (+ `liveness-browser.mjs`, `liveness-core.mjs`) | zero-token closed/expired verifier (Playwright; rule-9 authoritative check) |
-| `scan.mjs` + `providers/*.mjs` + `ats-registry.mjs` | zero-token free-board scan + ~15k-board rotating ATS registry (Ashby/Greenhouse/Lever/Workable/Remotive/RemoteOK/Jobicy/TheMuse/WorkingNomads/Jobspresso/…) → `data/pipeline.md` |
+| `scan.mjs` + `providers/*.mjs` + `ats-registry.mjs` | zero-token free-board scan + ~15k-board rotating ATS registry (Ashby/Greenhouse/Lever/Workable/Remotive/RemoteOK/Jobicy/TheMuse/WorkingNomads/Jobspresso/SimplyHired/Jooble/elempleo/…) → `data/pipeline.md` |
 | `merge-tracker.mjs` · `verify-pipeline.mjs` · `normalize-statuses.mjs` · `dedup-tracker.mjs` · `analyze-patterns.mjs` | tracker pipeline over `data/applications.md` (add rows only via merge; states in `templates/states.yml`) |
 | `cv-builder.mjs` (HTML) · `build-cv-latex.mjs` + `generate-latex.mjs` (LaTeX) | CV generation paths |
 

@@ -29,6 +29,8 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fillForm, recordUnknowns, loadMap } from './apply-fields.mjs';  // smart bilingual (EN/ES) engine + pending collection
 import { acquireSiteLock } from './_site-lock.mjs';
+import * as LG from './_linkedin-guard.mjs';
+LG.refuseIfBlocked();                    // a LinkedIn block earlier today (any LinkedIn engine) → exit 3, no same-day retry
 await acquireSiteLock('linkedin.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
 
 const url = process.argv[2];
@@ -96,8 +98,10 @@ function winAlert(title, msg) {
     spawn('notify-send', [title, msg], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     return;
   }
-  const ps = `Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show('${msg.replace(/'/g, "''")}','${title.replace(/'/g, "''")}','OK','Information')`;
-  spawn('powershell', ['-NoProfile', '-Command', ps], { detached: true, stdio: 'ignore' }).unref();
+  // The texts come from the offer page (untrusted): they travel as ENV VARS and are never spliced into the script
+  // (PowerShell also treats the typographic quotes ’ ‘ as string delimiters — the old '' escaping wasn't enough).
+  const ps = "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($env:GARY_ALERT_MSG, $env:GARY_ALERT_TITLE, 'OK', 'Information')";
+  spawn('powershell', ['-NoProfile', '-Command', ps], { detached: true, stdio: 'ignore', env: { ...process.env, GARY_ALERT_MSG: String(msg), GARY_ALERT_TITLE: String(title) } }).unref();
 }
 
 let browser;
@@ -118,6 +122,7 @@ if (resume) {
   log('RESUME: continuing the already-open Easy Apply modal (no navigation, same application).');
 } else {
   console.log(`Opening in the debug Chrome: ${url}`);
+  LG.spend('views');                       // counts in the DAILY LinkedIn budget shared with linkedin-scan
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(2500);
@@ -129,7 +134,8 @@ if (resume) {
   if (alreadyApplied) { console.log('ALREADY-APPLIED — skipping (no action): ' + url); result('ALREADY_APPLIED'); if (STRICT) await page.close().catch(() => {}); await browser.close().catch(() => {}); process.exit(2); }
   // Anti-block: a LinkedIn checkpoint / authwall / rate wall → stop, never retry the same day.
   if (/\/(checkpoint|authwall|challenge)/.test(page.url()) || await page.getByText(/unusual activity|security verification|let.s do a quick security check/i).first().count().catch(() => 0)) {
-    console.log('⛔ LINKEDIN-BLOCK — checkpoint/security wall. Stop; do NOT retry today.'); result('BLOCK'); await browser.close().catch(() => {}); process.exit(3);
+    console.log('⛔ LINKEDIN-BLOCK — checkpoint/security wall. Stop; do NOT retry today.'); result('BLOCK');
+    LG.writeBlock('checkpoint/security wall', { engine: 'apply-from-linkedin', url: page.url().slice(0, 120) }); await browser.close().catch(() => {}); process.exit(3);
   }
 
   // 1) Click the Apply / Easy Apply button — try several strategies.

@@ -600,6 +600,10 @@ select.input:hover { border-color: var(--border-strong); }
 .statusbox--success .statusbox__label { color: var(--text); }
 .statusbox--warning { color: var(--warning); }
 .statusbox--warning .statusbox__label { color: var(--text); }
+.statusbox--info { color: var(--info); }
+.statusbox--info .statusbox__label { color: var(--text); }
+.statusbox--danger { color: var(--danger); }
+.statusbox--danger .statusbox__label { color: var(--text-secondary); }
 
 /* ---------- Offers map (spec 04) ---------- */
 .offers { min-height: 0; position: relative; }
@@ -766,7 +770,10 @@ select.input:hover { border-color: var(--border-strong); }
   font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); background: var(--surface-3);
   border-radius: var(--radius-sm); padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.offerdrawer__actions { display: flex; gap: var(--space-2); }
+.offerdrawer__actions { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.offerdrawer__status { display: flex; flex-direction: column; gap: var(--space-2); }
+.offerdrawer__status .input { height: 34px; font-size: 13px; }
+.offerdrawer__text--warn { color: var(--warning); }
 .offerdrawer__foot {
   position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--space-2);
   padding: var(--space-4) 0 var(--space-5); background: var(--surface); border-top: 1px solid var(--border);
@@ -864,3 +871,29 @@ select.input:hover { border-color: var(--border-strong); }
 @media (prefers-reduced-motion: reduce) {
   .score__dot--on, .step--done .step__dot svg, .navitem[data-tip]::after, .sidebar__search[data-tip]::after { animation: none; }
 }
+
+/* Entrevistas — procesos activos ([>] en el mapa) con su preparación (skill interview-prep) */
+.interviews__body {
+  flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: var(--content-w); margin: 0 auto;
+  padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-4);
+}
+.interviews__intro { margin: 0; font-size: 14px; color: var(--text-secondary); max-width: 70ch; }
+.interviews__summary { margin: 0; font-size: 13px; color: var(--text-muted); }
+.interviews__summary strong { color: var(--text); }
+.interviews__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.ivcard {
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.ivcard__head { display: flex; align-items: flex-start; gap: var(--space-4); }
+.ivcard__title { flex: 1; min-width: 0; }
+.ivcard__company { margin: 0; font-family: var(--font-brand); font-size: 17px; font-weight: 700; color: var(--text); }
+.ivcard__role { margin: 2px 0 0; font-size: 14px; color: var(--text-secondary); }
+.ivcard__facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.ivcard__meta { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+.ivcard__files { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.ivcard__label { font-size: 13px; font-weight: 600; color: var(--text); }
+.ivcard__muted { font-size: 13px; color: var(--text-muted); }
+.ivcard__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.ivcard__spacer { flex: 1; }
+@media (max-width: 640px) { .ivcard__spacer { display: none; } .interviews__body { padding: var(--space-4); } }

@@ -81,15 +81,15 @@ export function Input({
 }
 
 export function PasswordInput({
-  label, helper, stored, ...rest
-}: { label?: string; helper?: string; stored?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
+  label, helper, stored, storedLabel = "Guardada en keychain", ...rest
+}: { label?: string; helper?: string; stored?: boolean; storedLabel?: string } & InputHTMLAttributes<HTMLInputElement>) {
   const [show, setShow] = useState(false);
   return (
     <label className="field">
       {label && <span className="field__label">{label}</span>}
       <span className="input input--group">
         <input type={show ? "text" : "password"} {...rest} />
-        {stored && <span className="badge badge--ok"><Check width={12} height={12} /> Guardada en keychain</span>}
+        {stored && <span className="badge badge--ok"><Check width={12} height={12} /> {storedLabel}</span>}
         <button type="button" className="input__eye" onClick={() => setShow((s) => !s)}
                 aria-label={show ? "Ocultar" : "Mostrar"}>{show ? <EyeOff width={16} height={16} /> : <Eye width={16} height={16} />}</button>
       </span>
@@ -140,18 +140,24 @@ export function ScoreMeter({ score }: { score: number }) {
 
 // StatusBox (components.md §F, design-system §1.5) — tri-state, never color-only: colored mono glyph
 // (mirrors the offers-master.md boxes) + text label. No extra dot: glyph + label already carry it.
-export type OfferStatus = "pendiente" | "aplicada" | "flag";
-const STATUS_META: Record<OfferStatus, { glyph: string; label: string; tone: Status | "muted" }> = {
-  pendiente: { glyph: "[ ]", label: "Pendiente", tone: "muted" },
-  aplicada: { glyph: "[x]", label: "Aplicada", tone: "success" },
-  flag: { glyph: "[~]", label: "Flag", tone: "warning" },
+// Ciclo de vida: pendiente → aplicada → activa (respondieron / entrevistas) → contratado | rechazado. `flag` = revisar.
+export type OfferStatus = "pendiente" | "aplicada" | "flag" | "activa" | "contratado" | "rechazado";
+export const OFFER_STATUSES: OfferStatus[] = ["pendiente", "aplicada", "activa", "contratado", "rechazado", "flag"];
+const STATUS_META: Record<OfferStatus, { glyph: string; tone: Status | "muted" }> = {
+  pendiente: { glyph: "[ ]", tone: "muted" },
+  aplicada: { glyph: "[x]", tone: "success" },
+  flag: { glyph: "[~]", tone: "warning" },
+  activa: { glyph: "[>]", tone: "info" },
+  contratado: { glyph: "[+]", tone: "success" },
+  rechazado: { glyph: "[-]", tone: "danger" },
 };
-export function StatusBox({ status }: { status: OfferStatus }) {
-  const m = STATUS_META[status];
+export const statusGlyph = (s: OfferStatus) => STATUS_META[s].glyph;
+export function StatusBox({ status, label }: { status: OfferStatus; label: string }) {
+  const m = STATUS_META[status] ?? STATUS_META.pendiente;
   return (
     <span className={`statusbox statusbox--${m.tone}`}>
       <span className="statusbox__glyph" aria-hidden>{m.glyph}</span>
-      <span className="statusbox__label">{m.label}</span>
+      <span className="statusbox__label">{label}</span>
     </span>
   );
 }

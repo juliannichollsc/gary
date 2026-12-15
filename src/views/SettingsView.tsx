@@ -3,7 +3,7 @@
 // navegador de automatización. El "Actualizar CV" re-ingesta para refrescar el contexto.
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, StatusDot, Input } from "../components/ui";
+import { Button, StatusDot, Input, PasswordInput } from "../components/ui";
 import { File } from "../icons";
 import type { ViewId } from "../components/Sidebar";
 import { loadOnboarding, type CvFile } from "../onboarding";
@@ -184,7 +184,10 @@ export function SettingsView({ onNavigate }: { onNavigate?: (v: ViewId) => void 
           </div>
         </section>
 
-        {/* 4) Idioma */}
+        {/* 4) Claves de fuentes opcionales (Jooble) — archivo solo-usuario fuera del proyecto (docs/api-keys.md) */}
+        <SourceKeys />
+
+        {/* 5) Idioma */}
         <section className="settings__section">
           <div className="settings__head">
             <h2>{t("lang.title")}</h2>
@@ -200,5 +203,62 @@ export function SettingsView({ onNavigate }: { onNavigate?: (v: ViewId) => void 
         </section>
       </div>
     </div>
+  );
+}
+
+// Optional job-source API keys: each user registers their OWN free key (docs/api-keys.md). Saved by Rust
+// save_source_key in a user-only file outside the project (owner decision 2026-12-15 — the keychain froze Linux on a
+// locked keyring); the engines read it directly, so no terminal restart is needed.
+const SOURCE_KEY_FIELDS = [
+  { id: "jooble", label: "Jooble API key", signup: "https://jooble.org/api/about" },
+] as const;
+
+function SourceKeys() {
+  const t = useT();
+  const toast = useToast();
+  const [stored, setStored] = useState<Record<string, boolean>>({});
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const refresh = () => invoke<Record<string, boolean>>("source_keys_status").then(setStored).catch(() => {});
+  useEffect(() => { refresh(); }, []);
+
+  const save = async () => {
+    const entries = Object.entries(draft).filter(([, v]) => v.trim());
+    if (!entries.length) return;
+    try {
+      for (const [id, key] of entries) await invoke("save_source_key", { id, key: key.trim() });
+      setDraft({});
+      await refresh();
+      toast.show({ type: "success", message: t("keys.saved") });
+    } catch {
+      toast.show({ type: "danger", message: t("keys.error") });
+    }
+  };
+  const remove = async (id: string) => {
+    await invoke("delete_source_key", { id }).catch(() => {});
+    refresh();
+  };
+  return (
+    <section className="settings__section">
+      <div className="settings__head">
+        <h2>{t("keys.title")}</h2>
+        <p>{t("keys.desc")}</p>
+      </div>
+      <div className="settings__control">
+        {SOURCE_KEY_FIELDS.map((f) => (
+          <div key={f.id} className="settings__control settings__control--row">
+            <PasswordInput label={f.label} stored={stored[f.id]} storedLabel={t("keys.stored")} autoComplete="off" spellCheck={false}
+              value={draft[f.id] ?? ""} placeholder={stored[f.id] ? "••••••••" : ""}
+              onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, [f.id]: v })); }} />
+            {stored[f.id]
+              ? <Button variant="ghost" onClick={() => remove(f.id)}>{t("keys.remove")}</Button>
+              : <Button variant="ghost" onClick={() => openInBrowser(f.signup)}>{t("keys.get")}</Button>}
+          </div>
+        ))}
+        <div className="settings__control settings__control--row">
+          <Button variant="primary" onClick={save} disabled={!Object.values(draft).some((v) => v.trim())}>{t("keys.save")}</Button>
+          <span className="field__helper">{t("keys.helper")}</span>
+        </div>
+      </div>
+    </section>
   );
 }

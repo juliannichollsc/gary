@@ -1,6 +1,6 @@
 ---
 name: indeed-offers
-description: Indeed Colombia (co.indeed.com) as a source node in GARY's application network — source listings via anonymous WebFetch (page-1 only; Indeed is aggressively anti-bot), triage with the two-way-fit gate, then AUTO-FILL Indeed Apply ("Postúlate rápidamente") survivors to the review step with engines/indeed-apply.mjs over the logged-in automation Chrome (never sends). "Postularse en el sitio de la empresa" (external) postings are NOT auto-applied — they are kept as MANUAL for the user to apply by hand. Use when sourcing or applying to Indeed offers.
+description: Indeed (the user's country site, e.g. co./mx./ar.indeed.com — from the RAG; default www.indeed.com) as a source node in GARY's application network — source listings via anonymous WebFetch (page-1 only; Indeed is aggressively anti-bot), triage with the two-way-fit gate, then AUTO-FILL Indeed Apply ("Postúlate rápidamente") survivors to the review step with engines/indeed-apply.mjs over the logged-in automation Chrome (never sends). "Postularse en el sitio de la empresa" (external) postings are NOT auto-applied — they are kept as MANUAL for the user to apply by hand. Use when sourcing or applying to Indeed offers.
 metadata:
   author: Julián Nicholls (@jnichollsc)
 ---
@@ -18,7 +18,7 @@ candidate facts, hard rules, and the two-way-fit gate live in **`gary-job-search
 **`docs/operating-rules.md`** + the **NotebookLM RAG** — this skill does NOT duplicate them; it
 documents only what is Indeed-specific. **Bottom line up front:** source page-1 results anonymously
 (WebFetch), triage, then **auto-fill Indeed Apply survivors to the review step** with
-`node engines/indeed-apply.mjs <jk…>` — the final "Enviar tu postulación" is the user's click.
+`node engines/indeed-apply.mjs [--host <cc>.indeed.com] <jk…>` (the user's Indeed country site — `--host` or `indeedHost` in the generated `config/easyapply-filter.json`; full viewjob URLs need neither) — the final "Enviar tu postulación" is the user's click.
 
 ## What it is
 Indeed CO is the Colombian Indeed portal (Spanish, `hl=es_CO`). Huge volume of local + remote LATAM

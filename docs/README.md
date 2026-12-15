@@ -59,7 +59,7 @@
 | Computrabajo | `computrabajo-offers` | `computrabajo-apply.mjs` (CDP) | anonymous WebFetch | FULLY automatic on computrabajo.com (user's prefs asked → RAG); external = out of scope | WebFetch parallel / apply serial |
 | Dice · Hireline · Glassdoor | `source-boards` | `board-sweep.mjs` (+ `dice-apply.mjs`) | logged-in CDP (user signs in via Conexiones) | **Dice: FULLY automatic in-platform apply** (`dice-apply.mjs`, owner decision 2026-11-10; external → skip); Glassdoor = map only (user applies); Hireline "Enviar mi CV" = user's click | CDP **serial**, 8–15 s/page, block → no retry same day |
 | Dover | `source-boards` | `dover-jobs.mjs` (own engine) | logged-in CDP tab + same-origin JSON API (remote + past week, by date — no keywords) | map only → user applies on the company's Dover form | serial, 8–15 s/list call, 4–9 s/JD, block → no retry same day |
-| Web — company career pages | `source-web` | `web-companies.mjs` (0-token helper: link classify + safety + ATS list APIs; no browser) | in-session LM web search, filters from the RAG / `gary-context.md` | DIRECT employer pages only (boards/marketplaces rejected) · map only → the user applies on the company's own page (`apply: manual`) | **in-session only, never a background agent**; 1 fetch at a time |
+| Web — company career pages | `source-web` | `web-companies.mjs` (0-token helper: Wikidata employer map + link classify + safety + careers-page resolve (ATS / JSON-LD / sitemap) + ATS list APIs + JD pre-rank; no browser) · `web-discovery.mjs` · `web-providers/*` | in-session LM web search, filters from the RAG / `gary-context.md` | DIRECT employer pages only (boards/marketplaces rejected) · map only → the user applies on the company's own page (`apply: manual`) | **in-session only, never a background agent**; 1 fetch at a time |
 | Indeed | `indeed-offers` | `indeed-apply.mjs` (CDP, apply only) | anonymous WebFetch (page-1) | Indeed Apply → auto-fill to review; company-site apply = MANUAL for the user (`indeed-manual.json`) | WebFetch parallel; apply serial on CDP |
 | Tecla / VanHack / XpertDirect | `tecla-offers` · `vanhack-offers` · `xpertdirect-offers` | — | login-gated CDP | one-click profile apply / "Pitch" (user's click), vetting gate | CDP serial |
 | A new board | `website-analyzer` | `inspect-session-site.mjs` | scout | classify, then add a `source-<site>` skill | — |
@@ -71,7 +71,7 @@ filtering**. General free-board discovery: `engines/scan.mjs` + `engines/provide
 1. **Session start:** ASK which channel(s) + method (background orchestrator vs direct). Never auto-run.
 2. **Source** the chosen board(s) — paginate fully, read each real JD (never the title/card alone).
 3. **Triage** with the two-way-fit gate (`job-triage`) → survivors.
-4. **Evaluate** (A–G) + tailor the CV per role (`job-evaluator` + `cv-builder.mjs`) → 0–5 score.
+4. **Evaluate** (A–G) + tailor the CV + cover letter per offer (`job-evaluator` / skill `apply-kit` → `apply-kit.mjs`, verified) → 0–5 score.
 5. **Apply-prep** (`job-apply-prep` + `apply-from-linkedin.mjs`) — fill to Submit and STOP; on an
    untracked field, ASK → `learn()` into `apply-fieldmap.json` + the RAG → `--resume`.
 6. **Merge** every survivor into `data/offers-master.md`; update `data/orchestrator-state.md`.

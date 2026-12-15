@@ -282,7 +282,7 @@ for (const search of args) {
   for (const el of await page.locator('article').all()) {
     const href = await el.locator('a[href*="/ofertas-de-trabajo/"]').first().getAttribute('href').catch(() => null);
     if (!href) continue;
-    const oi = oiOf(href), url = new URL(href, 'https://co.computrabajo.com').href.split('#')[0];
+    const oi = oiOf(href), url = new URL(href, page.url()).href.split('#')[0];   // the user's own country site (mx., ar., pe., co.…)
     const title = (await el.locator('h2, a[href*="/ofertas-de-trabajo/"]').first().innerText().catch(() => '')).trim();
     if (FINAL.has(seen[oi]?.status)) continue;
     let r;

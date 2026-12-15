@@ -153,8 +153,8 @@ application|Upload resume)"'`. (`@eN [button …` patterns match NOTHING.)
 4. **Resume step:** existing CVs appear as `button "PDF {english-cv}.pdf …" [ref]` and `button "PDF
    {spanish-cv}.pdf …" [ref]`, each with a nested `radio [checked=…]`. **Pick by the JD's language** —
    the English CV for English roles, the Spanish CV for Spanish roles. (Or upload a tailored CV:
-   `button "Upload resume"` → `upload @e<ref> <path>`; tailor via `node engines/cv-builder.mjs
-   --variant {fullstack|frontend|backend} --company "{Name}" --format a4`.) Then `Next`.
+   `button "Upload resume"` → `upload @e<ref> <path>`; tailor via the `apply-kit` skill → `output/applications/<slug>/cv-<slug>.pdf`,
+   or `node engines/cv-builder.mjs --variant {role-family} --company "{Name}" --format a4`.) Then `Next`.
 5. **⚠️ Additional Questions step — READ every question, NEVER answer blind:** the question TEXT is NOT
    in `snapshot -i` (only the bare textbox/radio refs). Read it with `snapshot | grep -E
    "StaticText|\?|pages"` (filter out `skip to|notification`). Then:

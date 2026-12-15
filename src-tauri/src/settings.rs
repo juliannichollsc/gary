@@ -85,6 +85,84 @@ pub fn has_api_key(cli: String) -> Result<bool, String> {
     }
 }
 
+// --- Optional job-source API keys (docs/api-keys.md) — owner decision 2026-12-15: a USER-ONLY FILE, not the keychain.
+// They are free, rate-capped, revocable keys; the keychain made Linux prompt (locked "login" keyring) and froze the
+// UI. File = <config dir>/gary/source-keys.json (Unix 0600), outside the project (never committed), read directly by
+// engines/providers/_source-keys.mjs (never exported to the chat terminal's env) and denied to the runtime CLI in
+// .claude/settings.json. The LLM CLI key stays in the keychain.
+const SOURCE_KEY_IDS: &[&str] = &["jooble"];
+
+pub fn source_keys_path() -> PathBuf {
+    if let Ok(p) = std::env::var("GARY_SOURCE_KEYS_FILE") { return PathBuf::from(p); }
+    let base = if cfg!(windows) {
+        std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir())
+    } else {
+        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).ok()
+            .or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".config")))
+            .unwrap_or_else(std::env::temp_dir)
+    };
+    base.join("gary").join("source-keys.json")
+}
+
+fn read_source_keys() -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read_to_string(source_keys_path()).ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_source_keys(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    // Keys of sources GARY no longer uses (e.g. Adzuna, dropped 2026-12-15) are not written back.
+    let map: serde_json::Map<String, serde_json::Value> = map.iter()
+        .filter(|(k, _)| SOURCE_KEY_IDS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let path = source_keys_path();
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; }
+    let body = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    { use std::os::unix::fs::OpenOptionsExt; opts.mode(0o600); }
+    let mut f = opts.open(&path).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    { use std::os::unix::fs::PermissionsExt; let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600)); }
+    use std::io::Write;
+    f.write_all(body.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn known_source(id: &str) -> Result<(), String> {
+    if SOURCE_KEY_IDS.contains(&id) { Ok(()) } else { Err(format!("unknown source key: {id}")) }
+}
+
+// Which keys are saved (never returns the values).
+#[tauri::command]
+pub fn source_keys_status() -> serde_json::Value {
+    let map = read_source_keys();
+    serde_json::Value::Object(SOURCE_KEY_IDS.iter()
+        .map(|id| (id.to_string(), serde_json::Value::Bool(map.get(*id).and_then(|v| v.as_str()).map_or(false, |v| !v.is_empty()))))
+        .collect())
+}
+
+#[tauri::command]
+pub fn save_source_key(id: String, key: String) -> Result<bool, String> {
+    known_source(&id)?;
+    let key = key.trim();
+    if key.is_empty() || key.len() > 128 || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("invalid key format".into());
+    }
+    let mut map = read_source_keys();
+    map.insert(id, serde_json::Value::String(key.to_string()));
+    write_source_keys(&map)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn delete_source_key(id: String) -> Result<bool, String> {
+    known_source(&id)?;
+    let mut map = read_source_keys();
+    if map.remove(&id).is_some() { write_source_keys(&map)?; }
+    Ok(true)
+}
+
 // --- Automation browser (dedicated debug Chrome, isolated profile) ---
 #[derive(Serialize)]
 pub struct BrowserStatus { pub running: bool, pub port: u16 }
@@ -173,8 +251,14 @@ fn launch_browser(browser: &str, port: u16, url: Option<&str>) -> Result<Child, 
     // Mismos flags que career-ops: CDP estable (remote-allow-origins), perfil persistente, sin throttling
     // en segundo plano (websocket estable), sin first-run. NO hacemos taskkill del navegador personal.
     let mut cmd = Command::new(exe);
+    // SECURITY (audit 2026-12-09): was `--remote-allow-origins=*`, which lets ANY web origin open the CDP socket of
+    // the profile that holds the user's sessions. Local clients (Playwright, agent-browser) send no Origin header and
+    // are unaffected. Escape hatch for a client that gets "Rejected an incoming WebSocket connection":
+    // GARY_CDP_ALLOW_ORIGINS='*'.
+    let allow = std::env::var("GARY_CDP_ALLOW_ORIGINS")
+        .unwrap_or_else(|_| format!("http://127.0.0.1:{port},http://localhost:{port}"));
     cmd.arg(format!("--remote-debugging-port={port}"))
-        .arg("--remote-allow-origins=*")
+        .arg(format!("--remote-allow-origins={allow}"))
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg("--disable-background-timer-throttling")
         .arg("--disable-backgrounding-occluded-windows")
@@ -248,6 +332,8 @@ pub fn list_browsers() -> Vec<String> {
 // abre pestaña en la instancia ya corriendo.
 #[tauri::command]
 pub fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<bool, String> {
+    // The URL is passed to the browser as an argv item: validate it so it can never be a `--flag`.
+    let url = safe_url(&url)?.to_string();
     let s = get_settings(app).unwrap_or_default();
     launch_browser(&s.browser, s.browser_port, Some(&url)).map(|_| true)
 }
@@ -271,25 +357,42 @@ pub async fn check_login(url: String) -> Result<bool, String> {
 }
 
 // Abre un archivo/ruta local (Ver PDF / Ver CV) o una URL (Ver oferta) con la app por defecto del SO.
-// Rutas relativas → raíz del proyecto; URLs http(s) → navegador por defecto.
+// SEGURIDAD (auditoría 2026-12-09): la URL viene de data/offers-master.md (texto escrito por el LM a partir de
+// páginas web) → es NO confiable. Antes iba por `cmd /C start "" <url>` en Windows: cmd interpreta `&`, `|`, `^`
+// → una URL maliciosa podía ejecutar comandos (y las URLs normales con `&` se cortaban). Ahora:
+//   · sin shell: el crate `open` usa ShellExecuteW (Windows) / `open` (macOS) / xdg-open (Linux) con la ruta como
+//     UN argumento;
+//   · URL = sólo http(s) bien formada, sin espacios/controles/comillas;
+//   · archivo local = sólo dentro de la raíz del proyecto, bajo `output/` o `data/cv/base/`, con extensión de
+//     documento (pdf/html/md/txt/docx/doc) — nunca un ejecutable ni una ruta fuera del workspace.
+pub fn safe_url(url: &str) -> Result<&str, String> {
+    let u = url.trim();
+    let ok_scheme = u.starts_with("https://") || u.starts_with("http://");
+    let bad = u.len() > 4096 || u.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '\\' || c == '`' || c == '<' || c == '>');
+    let host = u.splitn(4, '/').nth(2).unwrap_or("");
+    if !ok_scheme || bad || host.is_empty() || host.starts_with('-') { return Err("URL no permitida".into()); }
+    Ok(u)
+}
+fn safe_local_file(path: &str) -> Result<std::path::PathBuf, String> {
+    let root = project_root();
+    let p = Path::new(path);
+    let full = if p.is_absolute() { p.to_path_buf() } else { root.join(p) };
+    let canon = full.canonicalize().map_err(|_| "el archivo no existe".to_string())?;
+    let root_c = root.canonicalize().map_err(|e| e.to_string())?;
+    let inside = [root_c.join("output"), root_c.join("data").join("cv").join("base")].iter().any(|d| canon.starts_with(d));
+    let ext = canon.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !inside || !["pdf", "html", "md", "txt", "docx", "doc"].contains(&ext.as_str()) {
+        return Err("sólo se abren documentos de output/ o data/cv/base/".into());
+    }
+    Ok(canon)
+}
 #[tauri::command]
 pub fn open_path(path: String) -> Result<(), String> {
-    let is_url = path.starts_with("http://") || path.starts_with("https://");
-    let full_s = if is_url {
-        path.clone()
+    if path.starts_with("http://") || path.starts_with("https://") {
+        open::that_detached(safe_url(&path)?).map_err(|e| e.to_string())
     } else {
-        let p = Path::new(&path);
-        let full = if p.is_absolute() { p.to_path_buf() } else { project_root().join(p) };
-        full.to_string_lossy().to_string()
-    };
-    let spawned = if cfg!(windows) {
-        hide_console(&mut Command::new("cmd")).args(["/C", "start", "", &full_s]).spawn()
-    } else if cfg!(target_os = "macos") {
-        Command::new("open").arg(&full_s).spawn()
-    } else {
-        Command::new("xdg-open").arg(&full_s).spawn()
-    };
-    spawned.map(|_| ()).map_err(|e| e.to_string())
+        open::that_detached(safe_local_file(&path)?).map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -300,4 +403,48 @@ pub fn stop_browser(state: State<BrowserState>, app: tauri::AppHandle) -> Result
         let _ = c.wait();
     }
     Ok(BrowserStatus { running: false, port })
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::safe_url;
+
+    #[test]
+    fn offer_urls_with_ampersands_are_fine() {
+        assert!(safe_url("https://www.linkedin.com/search/results/people/?keywords=acme%20recruiter&origin=GLOBAL_SEARCH_HEADER").is_ok());
+        assert!(safe_url("https://co.indeed.com/viewjob?jk=abc&from=serp").is_ok());
+    }
+
+    #[test]
+    fn hostile_or_odd_urls_are_refused() {
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://a.com/x\"&calc", "https://a.com/x y",
+                    "https://", "--remote-debugging-address=0.0.0.0", "https://a.com/\nx", "https://-flag/x"] {
+            assert!(safe_url(bad).is_err(), "{bad} should be refused");
+        }
+    }
+}
+
+#[cfg(test)]
+mod source_key_tests {
+    use super::*;
+
+    #[test]
+    fn source_keys_file_roundtrip_user_only() {
+        let path = std::env::temp_dir().join(format!("gary-source-keys-{}.json", std::process::id()));
+        std::env::set_var("GARY_SOURCE_KEYS_FILE", &path);
+        assert!(save_source_key("jooble".into(), "abc-123-def".into()).unwrap());
+        assert!(save_source_key("evil".into(), "x".into()).is_err(), "unknown ids refused");
+        assert!(save_source_key("jooble".into(), "bad key; rm".into()).is_err(), "odd characters refused");
+        assert_eq!(source_keys_status()["jooble"], serde_json::Value::Bool(true));
+        assert!(source_keys_status().get("adzuna_app_key").is_none(), "dropped sources not reported");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(delete_source_key("jooble".into()).unwrap());
+        assert_eq!(source_keys_status()["jooble"], serde_json::Value::Bool(false));
+        let _ = std::fs::remove_file(&path);
+        std::env::remove_var("GARY_SOURCE_KEYS_FILE");
+    }
 }

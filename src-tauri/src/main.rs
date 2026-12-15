@@ -18,11 +18,11 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize, MasterPty};
 use tauri::{Emitter, State};
 use engines::{EngineState, resolve_cwd, run_engine, stop_engine, stop_all_engines};
 use settings::{
-    BrowserState, get_settings, set_settings, save_api_key, has_api_key,
+    BrowserState, get_settings, set_settings, save_api_key, has_api_key, source_keys_status, save_source_key, delete_source_key,
     browser_status, start_browser, stop_browser,
     list_browsers, open_in_browser, check_login, open_path,
 };
-use data::{read_metrics, read_offers, read_role_map, get_onboarding, set_onboarding};
+use data::{read_metrics, read_offers, set_offer_status, read_role_map, get_onboarding, set_onboarding};
 use ingest::{save_cv, start_ingest, notebooklm_status, connect_notebooklm, save_context, add_context_source};
 
 struct PtyState {
@@ -127,8 +127,17 @@ fn restore_vscode_snap_env() {
 
 // Spawn a concrete CLI (e.g. "gemini", "claude", "opencode") in a PTY rooted at `cwd`. Kept for
 // explicit launches; the boot path uses `open_terminal` instead so no LLM is preloaded.
+// SECURITY (audit 2026-12-09): only the supported terminal LMs, by bare name (resolved on PATH), and only inside
+// the project root — the webview must never be able to launch an arbitrary program or path.
+const ALLOWED_CLIS: [&str; 6] = ["claude", "gemini", "opencode", "codex", "qwen", "crush"];
 #[tauri::command]
 fn spawn_cli(app: tauri::AppHandle, state: State<PtyState>, program: String, args: Vec<String>, cwd: String) -> Result<(), String> {
+    if !ALLOWED_CLIS.contains(&program.as_str()) {
+        return Err(format!("CLI no soportada: {program:?} (permitidas: {})", ALLOWED_CLIS.join(", ")));
+    }
+    let root = engines::project_root();
+    let dir = engines::resolve_cwd(&cwd);
+    if !dir.starts_with(&root) || cwd.contains("..") { return Err("cwd fuera del proyecto".into()); }
     let mut cmd = CommandBuilder::new(program);
     cmd.args(args);
     spawn_in_pty(app, &state, cmd, &cwd)
@@ -171,10 +180,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_terminal, spawn_cli, write_stdin, resize_pty,
-            get_settings, set_settings, save_api_key, has_api_key,
+            get_settings, set_settings, save_api_key, has_api_key, source_keys_status, save_source_key, delete_source_key,
             browser_status, start_browser, stop_browser,
             list_browsers, open_in_browser, check_login, open_path,
-            read_metrics, read_offers, read_role_map, get_onboarding, set_onboarding,
+            read_metrics, read_offers, set_offer_status, read_role_map, get_onboarding, set_onboarding,
             save_cv, start_ingest, notebooklm_status, connect_notebooklm,
             save_context, add_context_source,
             run_engine, stop_engine, stop_all_engines

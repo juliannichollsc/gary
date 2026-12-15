@@ -5,19 +5,20 @@
 // shared pill that slides between items (design-system §5 "nav switch").
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
-import { MessageSquare, Map, Sparkles, BarChart, Settings, Sun, Moon, Loader, Check, ChevronDown, ChevronRight, Search } from "../icons";
+import { MessageSquare, Map, Briefcase, Sparkles, BarChart, Settings, Sun, Moon, Loader, Check, ChevronDown, ChevronRight, Search } from "../icons";
 import { StatusDot } from "./ui";
 import { openInBrowser, checkSiteLogin, startBrowser, browserStatus, loadSettings, DEFAULTS, type BrowserId } from "../settings";
 import { useToast } from "../toast";
 import { useT } from "../i18n";
 import type { Theme } from "../theme";
 
-export type ViewId = "chat" | "offers" | "onboarding" | "metrics" | "settings";
+export type ViewId = "chat" | "offers" | "interviews" | "onboarding" | "metrics" | "settings";
 
-// Locked nav order (SESSION-CONTEXT): Chat → Offers → Onboarding → Metrics → Settings. Labels are i18n keys.
+// Locked nav order (SESSION-CONTEXT): Chat → Offers → Interviews → Onboarding → Metrics → Settings. Labels are i18n keys.
 const NAV: { id: ViewId; key: string; icon: ReactNode }[] = [
   { id: "chat", key: "nav.chat", icon: <MessageSquare /> },
   { id: "offers", key: "nav.offers", icon: <Map /> },
+  { id: "interviews", key: "nav.interviews", icon: <Briefcase /> },
   { id: "onboarding", key: "nav.onboarding", icon: <Sparkles /> },
   { id: "metrics", key: "nav.metrics", icon: <BarChart /> },
   { id: "settings", key: "nav.settings", icon: <Settings /> },

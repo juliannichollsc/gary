@@ -6,9 +6,9 @@
 # Filtros por defecto
 
 ## Two-way-fit gate (una oferta debe pasar TODOS)
-- **Modalidad:** remoto-mundial · remoto-LATAM (incl. país del usuario) · on-site/híbrido EN la ciudad del
+- **Modalidad:** remoto-mundial · remoto en la región/continente del usuario (incl. su país — DATA del RAG) · on-site/híbrido EN la ciudad del
   usuario · o roles con **visa sponsorship**. Region-locked en otro lado → descartar.
-- **Idioma:** español o inglés. Respetar el nivel de inglés del usuario ({{english_level}}): si es B2, rechazar roles que exijan C1/C2.
+- **Idioma:** sólo los idiomas de trabajo del usuario ({{working_languages}}, del RAG). Respetar su nivel declarado en cada uno ({{language_levels}}): rechazar roles que exijan un nivel mayor.
 - **Fit de perfil:** matchear el stack real ({{roles}} / {{skills}}). Rechazar gap-core, no-ingeniería, y roles que pidan más años de dominio de los que tiene.
 - **YOE (años de experiencia):** rechazar 10+ (o por encima del total del usuario: {{total_yoe}}). 8–9 = stretch → flag, no auto-incluir.
 - **Comp (salario):** piso de negociación {{salary_min}} {{currency}} — guía, **no filtro duro** (notar, no descartar).

@@ -13,7 +13,7 @@
 // (with JD excerpt) go to the LLM for the nuanced two-way-fit 0–5 score.
 //
 // Two modes, SAME per-offer logic (no second script, no divergence):
-//   • One combo:  node engines/linkedin-scan.mjs --kw "Full Stack Developer" --loc "Latin America" [--tpr r604800] [--pages 5]
+//   • One combo:  node engines/linkedin-scan.mjs --kw "<role from the CV>" --loc "<the user's zone>" [--tpr r604800] [--pages 5]
 //   • Full sweep: node engines/linkedin-scan.mjs --all [--tpr r604800] [--pages 8]
 //       (loops every TITLE × LOCATION in one tab, serial; writes a CONSOLIDATED survivors.json)
 // Prereq: Chrome:9333 up + LinkedIn logged in (output\start-chrome-debug.cmd). Never relaunches.
@@ -25,12 +25,14 @@ import { chromium } from 'playwright';
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { acquireSiteLock } from './_site-lock.mjs';
 import { breathe, machinePace } from './_machine-guard.mjs';
+import * as LG from './_linkedin-guard.mjs';
+LG.refuseIfBlocked();                    // a block earlier today (any LinkedIn engine) → exit 3, never retry the same day
 await acquireSiteLock('linkedin.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
 
 const arg = (f, d) => { const i = process.argv.indexOf(f); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 const ALL = process.argv.includes('--all');
 const kwArg = arg('--kw', 'Full Stack Developer');
-const locArg = arg('--loc', 'Latin America');  // text location (LinkedIn resolves it; no invented geoIds)
+const locArg = arg('--loc', '');  // text location — the USER's zone (RAG / asked); no built-in region (audit 2026-12-09)
 const geoArg = arg('--geo', '');               // optional geoId (overrides loc text if given)
 const tpr = arg('--tpr', 'r604800');           // r86400 = 24h, r604800 = past week
 // HARD ≤N-day gate (owner order 2026-11-10: max 1 week). LinkedIn's "Past week" tag can silently fail to apply in the
@@ -54,23 +56,18 @@ const PORT = arg('--port', process.env.CDP_PORT || '9333');
 // ---- CV-AGNOSTIC filter config (the candidate-specific data lives OUTSIDE the code) ----
 // config/easyapply-filter.json holds titles, locations, positive stack signals, and reject
 // patterns. Swap that file to run this SAME engine for a different CV. Built-in defaults
-// (a neutral sample candidate) are the fallback if the config is missing.
+// carry NO candidate (only agnostic gates) — see DEFAULTS.
 // candidate values come from config/easyapply-filter.json + config/profile.yml — never hardcode PII
+// NO built-in candidate (owner order 2026-12-09): titles / positive / locations are the USER'S data (NotebookLM RAG +
+// onboarding answers → the generated config). The defaults keep only CANDIDATE-AGNOSTIC gates; `positive` empty =
+// no stack filter (the LM triages by the role map). The search modes still refuse without the generated file.
 const DEFAULTS = {
-  titles: ['Frontend Developer', 'Angular Developer', 'Mobile Developer', 'Full Stack Developer'],
-  locations: [{ loc: 'Latin America' }, { loc: 'Worldwide', geo: '92000000' }, { loc: 'United States' }, { loc: 'Canada' }, { loc: 'European Union' }, { loc: 'United Kingdom' }],
-  positive: ['react', 'angular', 'node\\.?js', 'next\\.?js', 'typescript', 'javascript', 'react native', 'full[- ]?stack', 'front[- ]?end', 'nestjs', '\\bvue\\b'],
+  titles: [],
+  locations: [],
+  positive: [],
   reject: [
     { re: '\\b(junior|jr\\.?|intern|internship|trainee|entry[- ]level)\\b', why: 'junior/entry' },
-    { re: '\\bword ?press\\b|\\bdrupal\\b', why: 'wordpress/cms' },
-    { re: '\\.net\\b|asp\\.net|\\bc#\\b', why: '.NET/C#' },
-    { re: '\\bjava\\b(?!script)', why: 'java' }, { re: '\\bgolang\\b|\\bgo (developer|engineer)\\b', why: 'go' },
-    { re: '\\b(rust|elixir|scala|kotlin|\\.?php)\\b', why: 'other-lang' }, { re: '\\bruby\\b|\\brails\\b', why: 'ruby/rails' },
-    { re: '\\bpl\\/?sql\\b', why: 'pl/sql' }, { re: '\\bdata engineer(ing)?\\b|\\bsnowflake\\b|\\betl\\b', why: 'data-eng' },
-    { re: '\\b(devops|sre)\\b|\\bqa\\b|\\bsdet\\b', why: 'devops/qa' }, { re: '\\bsalesforce\\b|\\bsap\\b', why: 'salesforce/sap' },
     { re: 'u\\.?s\\.? work authorization|(u\\.?s\\.?|american) citizen|green card|security clearance|e-?verify', why: 'US work-auth' },
-    { re: '(c1|c2)\\s*(english|inglés)|(english|inglés)\\s*(c1|c2)|native english', why: 'C1/C2 English' },
-    { re: '\\b(1[0-9]|[2-9][0-9])\\+\\s*years\\b', why: '10+ yrs' },
   ],
 };
 let CFG = DEFAULTS;
@@ -78,7 +75,7 @@ const CFG_FILE = 'config/easyapply-filter.json';
 if (existsSync(CFG_FILE)) {
   try { const c = JSON.parse(readFileSync(CFG_FILE, 'utf8')); CFG = { ...DEFAULTS, ...c }; console.log(`Filter config: ${CFG_FILE} (candidate: ${c.candidate || '?'})`); }
   catch (e) { console.log(`Filter config unreadable (${e.message}); using built-in defaults.`); }
-} else { console.log('No config/easyapply-filter.json — using built-in defaults (sample candidate).'); }
+} else { console.log('No config/easyapply-filter.json — only agnostic gates apply (no candidate built in).'); }
 // Search filters are the USER'S (owner order 2026-11-10): titles from the CV (RAG / gary-context.md), zone + modality
 // ASKED at search time, written into config/easyapply-filter.json. Never a silent default: without them the search
 // modes refuse to run (the Gmail --urls mode doesn't search, so it doesn't need them).
@@ -113,7 +110,7 @@ const writeSeen = () => {
 // matches >=1 positive stack signal (it meets the CV) AND hits NO reject pattern (the CV
 // doesn't do that). Anything else is dropped — we do NOT pass through cases the CV can't fill.
 const REJECT = CFG.reject.map(r => ({ re: new RegExp(r.re, 'i'), why: r.why }));
-const POSITIVE = new RegExp(CFG.positive.join('|'), 'i');
+const POSITIVE = (CFG.positive || []).length ? new RegExp(CFG.positive.join('|'), 'i') : /[\s\S]/; // empty = no stack filter
 const prefilter = (hay) => {
   for (const r of REJECT) if (r.re.test(hay)) return r.why;                  // CV doesn't do this → reject
   if (!POSITIVE.test(hay)) return 'no required stack signal (off-CV)';        // doesn't meet the CV → reject
@@ -128,6 +125,25 @@ const prefilter = (hay) => {
 const WT = arg('--wt', '') || CFG.workType || '2';
 const FILTERS = `f_AL=true&f_WT=${WT}&f_TPR=${tpr}&sortBy=DD`;
 console.log(`Work-type f_WT=${WT} · locations: ${ALL_LOCATIONS.map((l) => l.geo || l.loc).join(', ') || '(none)'}`);
+
+// DAILY budget shared by EVERY LinkedIn process of the day (incident 2026-11-25: a 2nd sweep + Gmail URLs the same
+// morning → 403). Per user: config "linkedinDaily": { views, searches }; flags --daily-views / --daily-searches.
+const LD = CFG.linkedinDaily && !/\{\{/.test(JSON.stringify(CFG.linkedinDaily)) ? CFG.linkedinDaily : {};
+const DAILY = {
+  views: Math.max(1, parseInt(arg('--daily-views', String(LD.views || LG.DAILY_DEFAULTS.views)), 10)),
+  searches: Math.max(1, parseInt(arg('--daily-searches', String(LD.searches || LG.DAILY_DEFAULTS.searches)), 10)),
+};
+{
+  const b = LG.budget();
+  console.log(`LinkedIn daily budget: ${b.views}/${DAILY.views} offer views · ${b.searches}/${DAILY.searches} searches used today`);
+  if (b.views >= DAILY.views) { console.error(`⏸  LINKEDIN-DAILY-BUDGET: today's ${DAILY.views} offer views are used — not starting. Resume tomorrow.`); process.exit(0); }
+}
+// Card-title reject = the SAME reject list the JD pre-filter applies to "title + JD": a title that already hits a
+// reject pattern can never survive, so it is not opened at all (saves views for offers that can).
+const titleReject = (t) => { for (const r of REJECT) if (r.re.test(t || '')) return r.why; return null; };
+// Worldwide covers every other zone → always LAST (owner order 2026-12-01), the rest keeps the config order
+// (city → country → continent/region → big remote markets).
+const isWorld = (L) => L.geo === '92000000' || /^(worldwide|anywhere|global)$/i.test(L.loc || '');
 
 let browser;
 try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`); }
@@ -145,10 +161,12 @@ await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});   // w
 // --pace <x> scales every wait (e.g. --pace 1.5 slower). Below 1 is refused: those are the floor.
 const PACE = Math.max(1, parseFloat(arg('--pace', '1')) || 1);
 const MAX_VIEWS = Math.max(1, parseInt(arg('--max-views', '120'), 10));
-let views = 0, ABORT = '';
-const nap = async (minS, maxS) => { await page.waitForTimeout(Math.round((minS + Math.random() * (maxS - minS)) * 1000 * PACE * machinePace())); await breathe(); };   // + machine back-off
-// Any 429 on a LinkedIn document → stop the whole run (never retry into a throttle).
-page.on('response', (r) => { if (r.status() === 429 && /linkedin\.com/.test(r.url()) && !ABORT) ABORT = `HTTP 429 on ${r.url().slice(0, 80)}`; });
+let views = 0, ABORT = '', STOPPED = '';
+// A tab closed from outside (the user tidying the automation Chrome) is NOT a block: stop cleanly, progress saved.
+const nap = async (minS, maxS) => { if (page.isClosed()) return; await page.waitForTimeout(Math.round((minS + Math.random() * (maxS - minS)) * 1000 * PACE * machinePace())).catch(() => {}); await breathe(); };   // + machine back-off
+// 429/999 anywhere on linkedin.com or a 403 on a page → stop the whole run (never retry into a throttle). API 403s are
+// only COUNTED here: they confirm a block when the page also stops rendering (silent block, see scanCombo/scanUrls).
+const NET = LG.watchResponses(page, (why) => { if (!ABORT) ABORT = why; });
 // Checkpoint / "unusual activity" / security verification = the account-integrity wall → STOP for the user.
 async function blocked() {
   if (ABORT) return ABORT;
@@ -158,7 +176,20 @@ async function blocked() {
   if (/unusual activity|actividad inusual|security verification|verificaci[oó]n de seguridad|let'?s do a quick security check|too many requests/i.test(t)) return (ABORT = 'LinkedIn integrity/security check on page');
   return '';
 }
-const stopNow = () => { if (ABORT) { console.error(`\n⛔ LINKEDIN-BLOCK: ${ABORT}. Run STOPPED + progress saved. Do NOT retry today — let the user clear any check in Chrome:9333, then resume later (seen.json makes it resumable).`); return true; } if (views >= MAX_VIEWS) { console.error(`\n⏸  --max-views ${MAX_VIEWS} reached — stopping cleanly (resume in a later session).`); return true; } return false; };
+// Stops (once-logged): a block → writes output/linkedin-block.json so NO LinkedIn engine runs again today; the per-run
+// cap or the DAILY budget (shared by every LinkedIn process of the day) → clean stop, resumes next run/day.
+const stopNow = () => {
+  if (STOPPED) return true;
+  if (page.isClosed()) STOPPED = '⏸  LinkedIn tab was closed from outside (not a block) — stopping cleanly, progress saved; re-run to continue.';
+  else if (ABORT) {
+    LG.writeBlock(ABORT, { engine: 'linkedin-scan', views, api403: NET.api403s(), last403: NET.last403(), url: page.url().slice(0, 120) });
+    STOPPED = `⛔ LINKEDIN-BLOCK: ${ABORT}. Run STOPPED + progress saved → ${LG.BLOCK_FILE}. Do NOT retry today — let the user clear any check in Chrome:9333, then resume tomorrow (seen.json makes it resumable).`;
+  } else if (views >= MAX_VIEWS) STOPPED = `⏸  --max-views ${MAX_VIEWS} reached — stopping cleanly (resume in a later session).`;
+  else if (LG.budget().views >= DAILY.views) STOPPED = `⏸  LINKEDIN-DAILY-BUDGET: ${DAILY.views} offer views used today by all LinkedIn runs — stopping cleanly; the rest resumes tomorrow (rotation keeps the order).`;
+  if (STOPPED) console.error(`\n${STOPPED}`);
+  return !!STOPPED;
+};
+const view = () => { views++; LG.spend('views'); };
 
 // Scrape the detail PANE (the reliable source). Older layouts rendered the JD only in the SEARCH split-view
 // (/jobs/search/?currentJobId={id}); since 2026-11-13 the Gmail path opens the e-mail's own link instead (see
@@ -176,7 +207,7 @@ const scrapeDetail = () => page.evaluate(() => {
   };
   // 2026-11-10 layout (/jobs/search-results/, obfuscated classes): the JD is the largest
   // [data-testid="expandable-text-box"]; title/company come from document.title ("Role | Company | LinkedIn");
-  // location/workplace from the top-card meta line ("Colombia · 2 days ago · …") + Remote/Hybrid/On-site chip.
+  // location/workplace from the top-card meta line ("{country} · 2 days ago · …") + Remote/Hybrid/On-site chip.
   const clean = (t) => (t || '').replace(/\s+/g, ' ').trim();
   if (out.jd.length < 60) {
     const boxes = [...document.querySelectorAll('[data-testid="expandable-text-box"]')].sort((a, b) => b.innerText.length - a.innerText.length);
@@ -221,8 +252,8 @@ const CARD = '[componentkey^="job-card-component-ref-"]';
 // GARY_LI_HOME = offline regression fixture (engines/fixtures/linkedin-search-results.html) — never set in real runs.
 const JOBS_HOME = process.env.GARY_LI_HOME || 'https://www.linkedin.com/jobs/';
 
-// Owner order 2026-11-10 (screenshot: "Full Stack Developer Colombia" + Date posted NOT applied): do it like a person
-// — (1) type ONLY the role, (2) pick the REGION in LinkedIn's own location control ("📍 Colombia ▾" beside
+// Owner order 2026-11-10 (screenshot: "{ROLE} {COUNTRY}" + Date posted NOT applied): do it like a person
+// — (1) type ONLY the role, (2) pick the REGION in LinkedIn's own location control ("📍 {country} ▾" beside
 // "N results"), (3) tick Date posted → Past week in its own pill. Never put the place inside the query.
 const humanQuery = (kw) => String(kw).replace(/\s+/g, ' ').trim();
 const REGION_OF = (loc, geo) => (geo === '92000000' || /^(worldwide|anywhere|global)$/i.test(loc || '')) ? 'Worldwide' : (loc || '');
@@ -323,7 +354,7 @@ async function setRegion(region) {
   await ctl.hover({ timeout: 4000 }).catch(() => {}); await nap(0.4, 1.1);
   await ctl.click({ timeout: 6000 }).catch(() => {}); await nap(1.2, 2.5);
   // Live DOM (mapped 2026-11-10): the control opens a location input with a "Clear location" (×) button and the
-  // suggestions as LINKS (<a>Colombia</a>, <a>Medellín, Antioquia, Colombia</a>) — not role=option items.
+  // suggestions as LINKS (<a>{country}</a>, <a>{city}, {region}, {country}</a>) — not role=option items.
   // Mapped live 2026-11-10: "Clear location" leaves the FOCUS in the location field (not exposed as a visible <input>),
   // so the region is typed with the keyboard right after it; LinkedIn then lists it as a link (<a>Latin America</a>).
   const clear = page.getByRole('button', { name: /^(Clear location|Borrar ubicación)$/i }).first();
@@ -466,18 +497,25 @@ async function scrollList() {
 }
 
 // Scan ONE (title, location) combo offer-by-offer. Shared `seen`/`page`. Returns its survivors.
-async function scanCombo(kw, loc, geo) {
+// SILENT BLOCK (incident 2026-11-25): LinkedIn kept serving the search page but with NO results header, NO location
+// control and NO Date-posted pill ("· ?" results, 0 cards) while its API answered 403 — the engine read it as "no
+// results" and typed 6 more searches into the blocked account. A real empty search still shows "0 results" + controls.
+let ghostSearches = 0;
+// `cap` = this combo's share of the views left (--all splits the budget so the first combo can't eat it all).
+async function scanCombo(kw, loc, geo, cap = Infinity) {
   const comboLabel = `${geo || loc}/${kw}`;
   const survivors = [], ids = new Set();
-  let rejected = 0, dup = 0, notEasy = 0, otherMode = 0, stale = 0;
+  let rejected = 0, dup = 0, notEasy = 0, otherMode = 0, stale = 0, comboViews = 0, pending = 0, emptyJd = 0, ghost = false;
   const human = await typeSearch(humanQuery(kw));
+  LG.spend('searches');
   if (human) {
     const region = await setRegion(REGION_OF(loc, geo));
     const date = await setDatePosted();
     if (!date.ok) console.warn(`  ⚠ LINKEDIN-DATE-FILTER not applied (${date.why}) — the ≤${MAX_AGE_DAYS}-day gate on each card/JD still enforces it.`);
     const total = await page.evaluate((src) => ((document.querySelector('main') || document.body).innerText.match(new RegExp(src.replace('^\\s*', ''), 'i')) || [])[0] || '?', RESULTS_RE.source).catch(() => '?');
-    console.log(`  LinkedIn search → role: "${humanQuery(kw)}" · region: ${region || '(default)'} · date: ${date.ok ? date.why : '-'} · ${total}`);
-    if (LF_EXP.length || LF_EMP.length || (Array.isArray(LF_TAGS) ? LF_TAGS.length : LF_TAGS === 'auto') || LF.underTenApplicants || LF.verified) await applyFilterTags(kw);   // opt-in extras only
+    console.log(`  LinkedIn search → role: "${humanQuery(kw)}" · region: ${region || '(default)'} · date: ${date.ok ? date.why : '-'} · ${total}${Number.isFinite(cap) ? ` · view share ${cap}` : ''}`);
+    ghost = region == null && !date.ok && total === '?';                                // no header, no controls
+    if (!ghost && (LF_EXP.length || LF_EMP.length || (Array.isArray(LF_TAGS) ? LF_TAGS.length : LF_TAGS === 'auto') || LF.underTenApplicants || LF.verified)) await applyFilterTags(kw);   // opt-in extras only
   } else console.log('  (classic LinkedIn layout — legacy URL filters)');
   const locPart = geo ? `geoId=${geo}` : `location=${encodeURIComponent(loc)}`;
   const legacyBase = `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(kw)}&${locPart}&${FILTERS}`;
@@ -501,7 +539,17 @@ async function scanCombo(kw, loc, geo) {
     await scrollList();
     if (await blocked()) break;
     const cards = await readCards();
-    let pageNew = 0;
+    if (p === 0 && human) {
+      if (ghost && !cards.length) {
+        ghostSearches++;
+        console.warn(`  ⚠ LINKEDIN-SILENT-BLOCK? search page rendered no results header/controls/cards (${ghostSearches}×, API 403s so far: ${NET.api403s()}).`);
+        if ((ghostSearches >= 2 || NET.api403s() > 0) && !ABORT) ABORT = `silent block: search page empty with no controls ${ghostSearches}× (API 403s: ${NET.api403s()}${NET.last403() ? `, last ${NET.last403()}` : ''})`;
+        stopNow();
+        break;
+      }
+      ghostSearches = 0;
+    }
+    let pageNew = 0, capped = false;
     for (const c of cards) {
       if (ids.has(c.id)) continue;
       ids.add(c.id); pageNew++;
@@ -511,18 +559,33 @@ async function scanCombo(kw, loc, geo) {
       if (!cardModeOk(c.mode)) { otherMode++; mapRec(c, comboLabel, `skipped: modality ${c.mode}`); continue; }   // not opened
       if (!cityOk(c.mode, c.raw)) { otherMode++; mapRec(c, comboLabel, `skipped: ${c.mode} outside ${CITY}`); continue; }
       if (tooOld(c.raw)) { stale++; mapRec(c, comboLabel, `skipped: older than ${MAX_AGE_DAYS}d (card)`); continue; }
+      const tWhy = titleReject(c.title);                                   // the JD pre-filter would reject it anyway
+      if (tWhy) {
+        seen[c.id] = { title: c.title, combo: comboLabel, v: tWhy, firstSeen: new Date().toISOString(), easy: c.easy };
+        rejected++; mapRec(c, comboLabel, `rejected: ${tWhy} (title — not opened)`); continue;
+      }
+      if (comboViews >= cap) { pending++; capped = true; mapRec(c, comboLabel, 'pending: not opened (view share used) — next run'); continue; }   // stays UNSEEN
       if (stopNow()) break;
-      views++;
+      view(); comboViews++;
       try {
         const card = page.locator(`a[href*="/jobs/view/${c.id}"], [componentkey="job-card-component-ref-${c.id}"]`).first();
         await card.scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {}); await card.hover({ timeout: 4000 }).catch(() => {}); await nap(0.3, 1);
         await card.click({ timeout: 8000 });
         await page.waitForFunction((id) => location.href.includes('currentJobId=' + id), c.id, { timeout: 8000 }).catch(() => {});
         await page.waitForSelector('.jobs-description__content, #job-details, [data-testid="expandable-text-box"]', { timeout: 8000 }).catch(() => {});
-        await nap(1.5, 3);                                                   // let the JD pane settle (reading time)
+        await readOffer();                                                   // SAME reading rhythm as the Gmail path
         if (await blocked()) break;
         const data = await scrapeDetail();
-        if (data.jd.length < 60) { ids.delete(c.id); mapRec(c, comboLabel, 'JD not loaded (retried next run)'); continue; } // leave UNSEEN
+        if (data.jd.length < 60) {                                           // leave UNSEEN (retried next run)
+          ids.delete(c.id); mapRec(c, comboLabel, 'JD not loaded (retried next run)');
+          if (++emptyJd >= 3) {                                              // 3 empty JDs in a row = block (with 403s) or a DOM change
+            if (NET.api403s() > 0 && !ABORT) ABORT = `silent block: ${emptyJd} offers in a row with no JD (API 403s: ${NET.api403s()}, last ${NET.last403()})`;
+            else console.error(`  ⚠ ENGINE-SELECTOR-STALE: ${emptyJd} offers in a row with an empty JD and no 403 — LinkedIn's DOM likely changed; LM: refresh scrapeDetail(). Stopping this combo.`);
+            stopNow(); capped = true; break;
+          }
+          await nap(4, 9); continue;                                         // never burst through cards
+        }
+        emptyJd = 0;
         const easy = c.easy || data.easy;                                    // card or detail shows "Easy Apply"
         if (CLOSED_RE.test(`${data.title} ${data.jd} ${data.where}`)) {     // validity: closed offers never survive
           seen[c.id] = { title: c.title, company: data.company, where: data.where, combo: comboLabel, v: 'closed', firstSeen: new Date().toISOString(), easy };
@@ -545,10 +608,11 @@ async function scanCombo(kw, loc, geo) {
     }
     console.log(`  [${comboLabel}] page ${p + 1}: ${pageNew} new ids (survivors ${survivors.length} [${survivors.filter((x) => x.easy).length} Easy Apply → auto, ${survivors.filter((x) => !x.easy).length} → manual], rejected ${rejected}, non-Easy-Apply cards ${notEasy}, other modality ${otherMode}, older than ${MAX_AGE_DAYS}d ${stale})`);
     writeSeen(); // incremental persistence (resumable + safe on hard stop)
+    if (capped || comboViews >= cap) break;                                 // share used → no more result pages
     if (pageNew === 0 && p > 0) break;
   }
-  console.log(`=== ${comboLabel} === scanned ${ids.size} | ${dup} seen | ${notEasy} non-Easy-Apply (mapped for manual) | ${otherMode} other modality | ${stale} older than ${MAX_AGE_DAYS}d | ${rejected} pre-filtered | ${survivors.length} SURVIVORS (${survivors.filter((x) => x.easy).length} auto · ${survivors.filter((x) => !x.easy).length} manual)`);
-  return { combo: comboLabel, scannedIds: ids.size, rejected, dup, notEasy, survivors };
+  console.log(`=== ${comboLabel} === scanned ${ids.size} | ${dup} seen | ${notEasy} non-Easy-Apply (mapped for manual) | ${otherMode} other modality | ${stale} older than ${MAX_AGE_DAYS}d | ${rejected} pre-filtered | ${pending} pending (view share) | ${comboViews} opened | ${survivors.length} SURVIVORS (${survivors.filter((x) => x.easy).length} auto · ${survivors.filter((x) => !x.easy).length} manual)`);
+  return { combo: comboLabel, scannedIds: ids.size, rejected, dup, notEasy, pending, opened: comboViews, ghost: ghost && !ids.size, survivors };
 }
 
 // ── URL-LIST mode (Gmail → LinkedIn), same reader/filter/output as the sweep ─────────────────────────────
@@ -561,13 +625,15 @@ const urlsArg = arg('--urls', '');
 
 // Accepts a .txt list (one URL/line) OR any JSON (e.g. gmail-harvest offers-<date>.json) — deep-scans for
 // /jobs/view/{id} and dedups by id.
-// OPEN WHAT A PERSON OPENS (owner order 2026-11-13 — LinkedIn must not detect the bot or the AI): a person
-// reading a job-alert e-mail CLICKS its link → LinkedIn's own e-mail link (/comm/jobs/view/{id}/?trackingId=…)
-// → the offer page. So each offer opens through the e-mail's OWN link (fallback: the canonical
-// /jobs/view/{id}/ share link). The old path built /jobs/search/?currentJobId={id} for every offer: a crafted
-// URL that lands on LinkedIn's AI-powered search ("You're now using AI-powered job search" toast) dozens of
-// times in a row — a bot signature. It stays only as the opt-in --split-view escape hatch.
+// OPEN THE OFFER'S PLAIN PAGE (owner order 2026-12-01, after the 2026-11-25 403): each offer opens as the canonical
+// share link https://www.linkedin.com/jobs/view/{id}/ — what a person gets from "Copy link" / a bookmark — with no
+// tracking params and no forged referrer. History: 2026-11-13 replaced the crafted /jobs/search/?currentJobId={id}
+// (it landed on the AI-powered search every time — a bot signature) with the e-mail's OWN tracking link
+// (/comm/jobs/view/{id}/?trackingId…&midToken…&otpToken…) + a "mail.google.com" referer; replaying dozens of those
+// one-time e-mail tokens from one tab, with a referrer Gmail itself never sends, was the next suspect. Both older
+// paths stay as opt-in escape hatches: --email-link (2026-11-13 behavior) · --split-view (pre-2026-11-13).
 const SPLIT_VIEW = process.argv.includes('--split-view');
+const EMAIL_LINK = process.argv.includes('--email-link');
 function loadUrls(file) {
   const raw = readFileSync(file, 'utf8');
   let links = [];
@@ -579,17 +645,21 @@ function loadUrls(file) {
     if (byId.has(id)) continue;
     const link = m[0].replace(/\\u0026/g, '&');
     byId.set(id, SPLIT_VIEW ? `https://www.linkedin.com/jobs/search/?currentJobId=${id}`
-      : (/linkedin\.com\/(comm\/)?jobs\/view\//.test(link) ? link : `https://www.linkedin.com/jobs/view/${id}/`));
+      : EMAIL_LINK && /linkedin\.com\/(comm\/)?jobs\/view\//.test(link) ? link
+        : `https://www.linkedin.com/jobs/view/${id}/`);
   }
   return [...byId.values()];
 }
 
-// A person READS the offer: dwell + a few jittered wheel scrolls over the page, then opens "…more" on the JD
-// if it is collapsed (bounded, never waits on a missing control).
+// A person READS the offer: dwell + a few jittered wheel scrolls OVER THE JD (the pointer on the description, so the
+// split view scrolls the detail pane, not the list), then opens "…more" if collapsed (bounded, never waits).
 async function readLikeAPerson() {
   const steps = 2 + Math.floor(Math.random() * 3);
   for (let i = 0; i < steps; i++) {
-    await page.mouse.move(300 + Math.random() * 700, 250 + Math.random() * 450, { steps: 8 }).catch(() => {});
+    const bb = await page.locator('#job-details, .jobs-description__content, [data-testid="expandable-text-box"]').first().boundingBox({ timeout: 1500 }).catch(() => null);
+    const x = bb ? bb.x + bb.width * (0.25 + Math.random() * 0.5) : 300 + Math.random() * 700;
+    const y = bb ? Math.min(850, Math.max(120, bb.y + 40 + Math.random() * Math.min(300, bb.height))) : 250 + Math.random() * 450;
+    await page.mouse.move(x, y, { steps: 8 }).catch(() => {});
     await page.mouse.wheel(0, 250 + Math.random() * 450).catch(() => {});
     await nap(1.2, 3.2);
   }
@@ -599,6 +669,9 @@ async function readLikeAPerson() {
     await more.click({ timeout: 4000 }).catch(() => {}); await nap(0.8, 1.8);
   }
 }
+// ONE reading rhythm for EVERY offer view — search split view and Gmail URLs alike (owner order 2026-12-01):
+// open → JD selector (bounded) → settle 1.5–3 s → read (2–4 scrolls × 1.2–3.2 s + "…more") → scrape → 4–9 s → next.
+async function readOffer() { await nap(1.5, 3); await readLikeAPerson(); }
 
 async function scanUrls(urls) {
   const survivors = [], ids = new Set();
@@ -615,33 +688,38 @@ async function scanUrls(urls) {
     if (ids.has(id)) continue; ids.add(id);
     if (seen[id]) { dup++; continue; }
     if (stopNow()) break;
-    views++;
+    view();
     const recordUrl = `https://www.linkedin.com/jobs/view/${id}/`;         // canonical URL for the offers map
     try {
-      // Arrive like the e-mail click it is: Gmail as the referrer, then read the page before scraping.
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000, referer: 'https://mail.google.com/' });
+      // --email-link only: arrive like the e-mail click (Gmail referrer). Default: the plain offer page, no referrer.
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000, ...(EMAIL_LINK ? { referer: 'https://mail.google.com/' } : {}) });
       if (await blocked()) break;
       await page.waitForSelector('#job-details, .jobs-description__content, [class*="jobs-description"], [data-testid="expandable-text-box"]', { timeout: 14000 }).catch(() => {});
-      await page.waitForTimeout(1500);   // the pane hydrates after the selector attaches — let the JD text settle
-      await readLikeAPerson();
+      await readOffer();                                                   // SAME reading rhythm as the search sweep
       if (await blocked()) break;
       const data = await scrapeDetail();
       if (data.jd.length < 60) {                                           // JD didn't render → leave UNSEEN, retry next run
         ids.delete(id);
         if (++emptyStreak >= FAIL_LIMIT) {
+          if (NET.api403s() > 0) {                                         // empty pages + API 403s = the account is blocked
+            if (!ABORT) ABORT = `silent block: ${emptyStreak} offers in a row with no JD (API 403s: ${NET.api403s()}, last ${NET.last403()})`;
+            stopNow();
+            break;
+          }
           console.error(`\n⚠️  ENGINE-SELECTOR-STALE: ${emptyStreak} offers in a row returned an empty JD (<60 chars).`);
           console.error(`   LinkedIn's job DOM has likely changed. LM SUPERVISOR: refresh the JD/title selectors in`);
           console.error(`   engines/linkedin-scan.mjs → scrapeDetail() pick([...]) and the waitForSelector list against`);
-          console.error(`   the current offer page (${SPLIT_VIEW ? '/jobs/search/?currentJobId={id}' : 'e-mail link → /jobs/view/{id}/'}), then re-run. Aborting scan.`);
+          console.error(`   the current offer page (${SPLIT_VIEW ? '/jobs/search/?currentJobId={id}' : EMAIL_LINK ? 'e-mail link → /jobs/view/{id}/' : '/jobs/view/{id}/'}), then re-run. Aborting scan.`);
           break;
         }
+        await nap(4, 9);                                                   // never burst through offers
         continue;
       }
       emptyStreak = 0;                                                     // a real JD read → reset the streak
       const title = (data.title || '').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (/no longer accepting applications|ya no se aceptan|esta oferta ya no/i.test(`${title} ${data.jd}`)) {
         seen[id] = { title, company: data.company, where: data.where, combo: 'gmail-urls', v: 'closed', firstSeen: new Date().toISOString(), easy: !!data.easy };
-        closed++; writeSeen(); continue;
+        closed++; writeSeen(); await nap(4, 9); continue;
       }
       const oldD = tooOld(data.where);                                     // alert e-mails resurface reposted/old offers
       const why = oldD ? `older than ${MAX_AGE_DAYS}d (${oldD}d)` : prefilter(`${title} ${data.jd}`);   // ≤N-day gate, then TITLE + JD vs the CV config
@@ -671,25 +749,45 @@ if (urlsArg) {
   writeFileSync(outF, JSON.stringify({ source: 'urls', input: urlsArg, scannedIds: r.scannedIds, rejected: r.rejected, dup: r.dup, closed: r.closed, survivors: r.survivors }, null, 2));
   console.log(`\nSurvivors + JD excerpts → ${outF}  (JD already captured → the LLM triages from the FILE, NO WebFetch). seen.json: ${Object.keys(seen).length}`);
 } else if (ALL) {
-  // FULL SWEEP — every title × location, one tab, serial. Consolidated output.
+  // FULL SWEEP — zone by zone (config order: city → country → continent/region → big remote markets), WORLDWIDE LAST
+  // (it covers every other zone, so its already-seen offers cost nothing), every title inside a zone in random order.
+  // ROTATION across runs/days: today's search budget goes to the combos run longest ago (never-run first), so a long
+  // title × zone list is covered over several days without ever exceeding the daily budget. One tab, serial.
   const byCombo = [], all = [];
   let first = true;
   const shuffle = (a) => a.map((v) => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
-  sweep: for (const kw of shuffle([...ALL_TITLES])) {         // random order each run — never the same query sequence
-    for (const L of shuffle([...ALL_LOCATIONS])) {
-      if (stopNow()) break sweep;
-      if (!first) { console.log('  …pausing between combos (anti-block)'); await nap(60, 150); }
-      first = false;
-      const r = await scanCombo(kw, L.geo ? '' : L.loc, L.geo || '');
-      byCombo.push({ combo: r.combo, scanned: r.scannedIds, rejected: r.rejected, dup: r.dup, survivors: r.survivors.length });
-      all.push(...r.survivors);
-      writeSeen();
-      writeFileSync(outF, JSON.stringify({ sweep: true, tpr, byCombo, totalSurvivors: all.length, survivors: all }, null, 2));
-    }
+  const zones = [...ALL_LOCATIONS.filter((L) => !isWorld(L)), ...ALL_LOCATIONS.filter(isWorld)];
+  const combos = zones.flatMap((L) => shuffle([...ALL_TITLES]).map((kw) => ({ kw, L, label: `${L.geo || L.loc}/${kw}` })))
+    .map((c, i) => ({ ...c, i }));
+  const last = LG.lastRuns();
+  const searchesLeft = Math.max(0, DAILY.searches - LG.budget().searches);
+  const plan = combos.slice().sort((a, b) => (last[a.label] || '').localeCompare(last[b.label] || '') || a.i - b.i)
+    .slice(0, searchesLeft).sort((a, b) => a.i - b.i);                    // the chosen ones, back in zone order
+  console.log(`Sweep plan: ${combos.length} combos (${ALL_TITLES.length} titles × ${zones.length} zones: ${zones.map((L) => L.loc || L.geo).join(' → ')}) · today ${plan.length} (searches left ${searchesLeft}/${DAILY.searches}), least-recently-run first · ${combos.length - plan.length} rotate to the next run`);
+  if (!plan.length) console.error(`⏸  LINKEDIN-DAILY-BUDGET: today's ${DAILY.searches} searches are used — resume tomorrow.`);
+  for (let k = 0; k < plan.length; k++) {
+    const { kw, L, label } = plan[k];
+    if (stopNow()) break;
+    if (!first) { console.log('  …pausing between combos (anti-block)'); await nap(60, 150); if (stopNow()) break; }
+    first = false;
+    // Fair share of the views still allowed (per run AND per day) among the combos still to go; leftovers roll over.
+    const left = Math.min(MAX_VIEWS - views, DAILY.views - LG.budget().views);
+    const cap = Math.max(3, Math.floor(left / (plan.length - k)));
+    const r = await scanCombo(kw, L.geo ? '' : L.loc, L.geo || '', cap);
+    byCombo.push({ combo: r.combo, scanned: r.scannedIds, rejected: r.rejected, dup: r.dup, opened: r.opened, pending: r.pending, survivors: r.survivors.length });
+    all.push(...r.survivors);
+    if (!ABORT && !r.ghost) LG.markRun(label);                              // a blocked/empty combo stays first in line
+    writeSeen();
+    writeFileSync(outF, JSON.stringify({ sweep: true, tpr, byCombo, totalSurvivors: all.length, survivors: all }, null, 2));
   }
   console.log(`\n=== FULL SWEEP done: ${all.length} survivors across ${byCombo.length} combos ===`);
   for (const s of all) console.log(`  ${s.id}  ${s.combo}  ${s.company} — ${s.title}  [${s.where}]`);
   console.log(`\nConsolidated survivors + JD excerpts → ${outF}  (triage these, then score 0–5). seen.json: ${Object.keys(seen).length}`);
+} else if (LG.budget().searches >= DAILY.searches) {
+  console.error(`⏸  LINKEDIN-DAILY-BUDGET: today's ${DAILY.searches} searches are used — resume tomorrow.`);
+} else if (!locArg && !geoArg) {
+  console.error('⛔ LINKEDIN-FILTERS missing: --kw needs the user\'s zone (--loc "<their country/region>") — ask it, never assume one.');
+  process.exit(2);
 } else {
   const r = await scanCombo(kwArg, geoArg ? '' : locArg, geoArg);
   writeFileSync(outF, JSON.stringify({ combo: r.combo, scannedIds: r.scannedIds, rejected: r.rejected, dup: r.dup, survivors: r.survivors }, null, 2));
