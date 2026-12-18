@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "category": "public.app-category.productivity",
+    "shortDescription": "Desktop copilot for job hunting",
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

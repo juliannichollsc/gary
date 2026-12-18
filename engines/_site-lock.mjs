@@ -22,8 +22,14 @@ const cdpTabs = async () => {
   catch { return []; }
 };
 
-export async function acquireSiteLock(site) {
-  const domain = String(site).replace(/^https?:\/\//, '').split('/')[0].split('.').slice(-2).join('.');
+// opts.http (2026-12-17): an HTTP-only engine (no browser — the ATS/Bolsas scan) is marked `kind: 'http'`; it keeps the
+// one-per-site rule and the machine-load check but does NOT take one of the `maxBots` BROWSER slots (lane c of hunt-runner).
+// Registrable domain: last 2 labels, or 3 for 2-level country suffixes (occ.com.mx, bumeran.com.ar, seek.com.au, …) —
+// 2026-12-17: "com.mx" as the lock key would make every Mexican site share ONE lock (and one tab lookup).
+export const regDomain = (host) => { const p = String(host || '').toLowerCase().split('.'); return p.slice(/\.(com|co|net|org|gob|gov|edu|ac|or|ne)\.[a-z]{2}$/i.test(host) ? -3 : -2).join('.'); };
+
+export async function acquireSiteLock(site, opts = {}) {
+  const domain = regDomain(String(site).replace(/^https?:\/\//, '').split('/')[0]);
   mkdirSync(DIR, { recursive: true });
   const file = path.join(DIR, `${domain}.lock`);
   if (existsSync(file)) {
@@ -36,7 +42,7 @@ export async function acquireSiteLock(site) {
       }
     } catch { /* unreadable → stale */ }
   }
-  writeFileSync(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString(), cmd: path.basename(process.argv[1] || '') + ' ' + process.argv.slice(2).join(' ') }));
+  writeFileSync(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString(), cmd: path.basename(process.argv[1] || '') + ' ' + process.argv.slice(2).join(' '), ...(opts.http ? { kind: 'http' } : {}) }));
   const release = () => { try { if (JSON.parse(readFileSync(file, 'utf8')).pid === process.pid) unlinkSync(file); } catch {} };
   process.on('exit', release);
   // A bot killed mid-run (Ctrl-C, timeout, overload stop) would leave its tabs open in the automation Chrome —
@@ -53,6 +59,6 @@ export async function acquireSiteLock(site) {
   };
   onAbort(closeMine);
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { await Promise.race([closeMine().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]); release(); process.exit(130); });
-  await admit(domain);   // machine budget: refuses (exit 4) when this computer can't take another bot
+  await admit(domain, { http: !!opts.http });   // machine budget: refuses (exit 4) when this computer can't take another bot
   return domain;
 }

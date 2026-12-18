@@ -132,10 +132,11 @@ const LD = CFG.linkedinDaily && !/\{\{/.test(JSON.stringify(CFG.linkedinDaily)) 
 const DAILY = {
   views: Math.max(1, parseInt(arg('--daily-views', String(LD.views || LG.DAILY_DEFAULTS.views)), 10)),
   searches: Math.max(1, parseInt(arg('--daily-searches', String(LD.searches || LG.DAILY_DEFAULTS.searches)), 10)),
+  pages: Math.max(1, parseInt(arg('--daily-pages', String(LD.pages || LG.DAILY_DEFAULTS.pages)), 10)),
 };
 {
   const b = LG.budget();
-  console.log(`LinkedIn daily budget: ${b.views}/${DAILY.views} offer views · ${b.searches}/${DAILY.searches} searches used today`);
+  console.log(`LinkedIn daily budget: ${b.views}/${DAILY.views} offer views · ${b.searches}/${DAILY.searches} searches · ${b.pages || 0}/${DAILY.pages} results pages used today`);
   if (b.views >= DAILY.views) { console.error(`⏸  LINKEDIN-DAILY-BUDGET: today's ${DAILY.views} offer views are used — not starting. Resume tomorrow.`); process.exit(0); }
 }
 // Card-title reject = the SAME reject list the JD pre-filter applies to "title + JD": a title that already hits a
@@ -186,6 +187,7 @@ const stopNow = () => {
     STOPPED = `⛔ LINKEDIN-BLOCK: ${ABORT}. Run STOPPED + progress saved → ${LG.BLOCK_FILE}. Do NOT retry today — let the user clear any check in Chrome:9333, then resume tomorrow (seen.json makes it resumable).`;
   } else if (views >= MAX_VIEWS) STOPPED = `⏸  --max-views ${MAX_VIEWS} reached — stopping cleanly (resume in a later session).`;
   else if (LG.budget().views >= DAILY.views) STOPPED = `⏸  LINKEDIN-DAILY-BUDGET: ${DAILY.views} offer views used today by all LinkedIn runs — stopping cleanly; the rest resumes tomorrow (rotation keeps the order).`;
+  else if ((LG.budget().pages || 0) >= DAILY.pages) STOPPED = `⏸  LINKEDIN-DAILY-BUDGET: ${DAILY.pages} results pages used today — stopping cleanly; the rest resumes tomorrow (rotation keeps the order).`;
   if (STOPPED) console.error(`\n${STOPPED}`);
   return !!STOPPED;
 };
@@ -246,6 +248,22 @@ const LF_TAGS = real(LF.tags) ? LF.tags : [];                                   
 // Easy Apply is a FLAG, not a filter (owner order): EVERY offer is mapped; `apply: 'auto'` (Easy Apply) feeds the
 // auto-apply engines, `apply: 'manual'` survivors go to the offers map for the USER to apply by hand.
 const EASY_ONLY = LF.easyApplyOnly === true;                                          // opt-in only
+// READ MODE (owner order 2026-12-16 — volume recovery: "map wide, read narrow"). The user's logged-in account only
+// OPENS what needs the session: the Easy Apply cards (they feed the auto-apply engines). Every other card that passes
+// the card gates (modality · city · ≤7 days · title reject) is MAPPED FROM THE CARD — 0 views — into
+// output/linkedin-cards.json and marked `v:'card'` in linkedin-seen.json. AFTER the day's search + Easy Apply,
+// engines/offer-reader.mjs --linkedin-cards (0 requests: card pre-filter) → reader-linkedin-pending.json →
+// `linkedin-scan.mjs --urls` reads them WITH the session in the views left (LinkedIn is never read logged out — live test
+// 2026-12-16: HTTP 429). Cards not read stay as "solo tarjeta" rows (ATS-like: title + URL + location, no score).
+// `--read all` (or config "linkedinRead": "all") = the previous behavior (open every card that passes the card gates).
+const READ = String(arg('--read', '') || (real(CFG.linkedinRead) ? CFG.linkedinRead : '') || 'easy').toLowerCase() === 'all' ? 'all' : 'easy';
+const CARDS = [];
+const MODE_LINE = /\((Remote|Remoto|Hybrid|Híbrido|On-site|Presencial)\)/i;
+const cardRec = (c, combo) => {
+  const L = (c.lines || []).filter((x) => x !== c.title);
+  return { id: c.id, url: `https://www.linkedin.com/jobs/view/${c.id}/`, title: c.title, company: L.find((x) => !MODE_LINE.test(x)) || '',
+    where: L.find((x) => MODE_LINE.test(x)) || ((c.raw || '').match(/((?:\p{L}[\p{L}.,'’-]*\s+){0,4}\p{L}[\p{L}.,'’-]*\s*\((?:Remote|Remoto|Hybrid|Híbrido|On-site|Presencial)\))/iu) || [])[1] || '', mode: c.mode || '', postedDays: postedDays(c.raw), easy: !!c.easy, combo, card: (c.raw || '').slice(0, 220) };
+};
 const DATE_LABEL = { r86400: /^(Past 24 hours|Últimas 24 horas)$/i, r604800: /^(Past week|Última semana|Semana pasada)$/i, r2592000: /^(Past month|Último mes|Mes pasado)$/i };
 const BOX = '[data-testid="typeahead-input"], input[placeholder*="Describe the job" i], input[placeholder*="Describe el empleo" i]';
 const CARD = '[componentkey^="job-card-component-ref-"]';
@@ -485,7 +503,8 @@ const readCards = () => page.$$eval(`a[href*="/jobs/view/"], ${CARD}`, (els) => 
     const title = ck ? (txt.split('\n').map((t) => t.trim()).filter(Boolean)[0] || '') : (el.getAttribute('aria-label') || txt);
     const m = ck && txt.match(/\((Remote|Remoto|Hybrid|Híbrido|On-site|Presencial)\)/i);
     const mode = m ? ({ remote: 'remote', remoto: 'remote', hybrid: 'hybrid', 'híbrido': 'hybrid', 'on-site': 'on-site', presencial: 'on-site' })[m[1].toLowerCase()] : '';
-    o.push({ id, title: title.replace(/\s+/g, ' ').trim().slice(0, 90), easy: ck ? /Easy Apply|Solicitud sencilla/i.test(txt) : true, mode, raw: txt.replace(/\s+/g, ' ').slice(0, 400) });
+    o.push({ id, title: title.replace(/\s+/g, ' ').trim().slice(0, 90), easy: ck ? /Easy Apply|Solicitud sencilla/i.test(txt) : true, mode, raw: txt.replace(/\s+/g, ' ').slice(0, 400),
+      lines: txt.split('\n').map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 6) });
   }
   return o;
 });
@@ -505,7 +524,7 @@ let ghostSearches = 0;
 async function scanCombo(kw, loc, geo, cap = Infinity) {
   const comboLabel = `${geo || loc}/${kw}`;
   const survivors = [], ids = new Set();
-  let rejected = 0, dup = 0, notEasy = 0, otherMode = 0, stale = 0, comboViews = 0, pending = 0, emptyJd = 0, ghost = false;
+  let rejected = 0, dup = 0, notEasy = 0, otherMode = 0, stale = 0, comboViews = 0, pending = 0, emptyJd = 0, ghost = false, cardOnly = 0;
   const human = await typeSearch(humanQuery(kw));
   LG.spend('searches');
   if (human) {
@@ -515,6 +534,8 @@ async function scanCombo(kw, loc, geo, cap = Infinity) {
     const total = await page.evaluate((src) => ((document.querySelector('main') || document.body).innerText.match(new RegExp(src.replace('^\\s*', ''), 'i')) || [])[0] || '?', RESULTS_RE.source).catch(() => '?');
     console.log(`  LinkedIn search → role: "${humanQuery(kw)}" · region: ${region || '(default)'} · date: ${date.ok ? date.why : '-'} · ${total}${Number.isFinite(cap) ? ` · view share ${cap}` : ''}`);
     ghost = region == null && !date.ok && total === '?';                                // no header, no controls
+    const n = parseInt(String(total).replace(/[^\d]/g, ''), 10);
+    if (!ghost && Number.isFinite(n)) LG.recordTraffic(kw, REGION_OF(loc, geo) || loc || geo, n);   // title traffic (owner order 2026-12-16)
     if (!ghost && (LF_EXP.length || LF_EMP.length || (Array.isArray(LF_TAGS) ? LF_TAGS.length : LF_TAGS === 'auto') || LF.underTenApplicants || LF.verified)) await applyFilterTags(kw);   // opt-in extras only
   } else console.log('  (classic LinkedIn layout — legacy URL filters)');
   const locPart = geo ? `geoId=${geo}` : `location=${encodeURIComponent(loc)}`;
@@ -536,6 +557,7 @@ async function scanCombo(kw, loc, geo, cap = Infinity) {
       catch (e) { console.error(`  [${comboLabel}] page ${p + 1} nav failed (${e.message.split('\n')[0]}) — stopping combo, results kept.`); break; }
       await nap(2.5, 5);
     }
+    LG.spend('pages');                                                                  // DAILY results-pages budget
     await scrollList();
     if (await blocked()) break;
     const cards = await readCards();
@@ -564,7 +586,14 @@ async function scanCombo(kw, loc, geo, cap = Infinity) {
         seen[c.id] = { title: c.title, combo: comboLabel, v: tWhy, firstSeen: new Date().toISOString(), easy: c.easy };
         rejected++; mapRec(c, comboLabel, `rejected: ${tWhy} (title — not opened)`); continue;
       }
-      if (comboViews >= cap) { pending++; capped = true; mapRec(c, comboLabel, 'pending: not opened (view share used) — next run'); continue; }   // stays UNSEEN
+      if (READ === 'easy' && !c.easy) {                                    // map from the card, 0 views (read later with the session if views are left)
+        const cr = cardRec(c, comboLabel); CARDS.push(cr); cardOnly++;
+        seen[c.id] = { title: c.title, company: cr.company, where: cr.where, combo: comboLabel, v: 'card', firstSeen: new Date().toISOString(), easy: false, card: cr.card };
+        mapRec(c, comboLabel, 'card: mapped from the card, not opened (read later with the session if views are left)');
+        continue;
+      }
+      // view share used: stays UNSEEN for the next run. In card mode the combo keeps paging (cards cost no views).
+      if (comboViews >= cap) { pending++; if (READ !== 'easy') capped = true; mapRec(c, comboLabel, 'pending: not opened (view share used) — next run'); continue; }
       if (stopNow()) break;
       view(); comboViews++;
       try {
@@ -606,13 +635,13 @@ async function scanCombo(kw, loc, geo, cap = Infinity) {
       } catch (e) { /* leave unseen → retry next run */ }
       await nap(4, 9);                                                       // between offers: ~8–10/min max
     }
-    console.log(`  [${comboLabel}] page ${p + 1}: ${pageNew} new ids (survivors ${survivors.length} [${survivors.filter((x) => x.easy).length} Easy Apply → auto, ${survivors.filter((x) => !x.easy).length} → manual], rejected ${rejected}, non-Easy-Apply cards ${notEasy}, other modality ${otherMode}, older than ${MAX_AGE_DAYS}d ${stale})`);
+    console.log(`  [${comboLabel}] page ${p + 1}: ${pageNew} new ids (survivors ${survivors.length} [${survivors.filter((x) => x.easy).length} Easy Apply → auto, ${survivors.filter((x) => !x.easy).length} → manual], rejected ${rejected}, non-Easy-Apply cards ${notEasy}${READ === 'easy' ? ` (${cardOnly} mapped from the card)` : ''}, other modality ${otherMode}, older than ${MAX_AGE_DAYS}d ${stale})`);
     writeSeen(); // incremental persistence (resumable + safe on hard stop)
-    if (capped || comboViews >= cap) break;                                 // share used → no more result pages
+    if (capped || (READ !== 'easy' && comboViews >= cap)) break;            // share used → no more result pages (open-all mode)
     if (pageNew === 0 && p > 0) break;
   }
-  console.log(`=== ${comboLabel} === scanned ${ids.size} | ${dup} seen | ${notEasy} non-Easy-Apply (mapped for manual) | ${otherMode} other modality | ${stale} older than ${MAX_AGE_DAYS}d | ${rejected} pre-filtered | ${pending} pending (view share) | ${comboViews} opened | ${survivors.length} SURVIVORS (${survivors.filter((x) => x.easy).length} auto · ${survivors.filter((x) => !x.easy).length} manual)`);
-  return { combo: comboLabel, scannedIds: ids.size, rejected, dup, notEasy, pending, opened: comboViews, ghost: ghost && !ids.size, survivors };
+  console.log(`=== ${comboLabel} === scanned ${ids.size} | ${dup} seen | ${notEasy} non-Easy-Apply (mapped for manual) | ${cardOnly} card-only (not opened) | ${otherMode} other modality | ${stale} older than ${MAX_AGE_DAYS}d | ${rejected} pre-filtered | ${pending} pending (view share) | ${comboViews} opened | ${survivors.length} SURVIVORS (${survivors.filter((x) => x.easy).length} auto · ${survivors.filter((x) => !x.easy).length} manual)`);
+  return { combo: comboLabel, scannedIds: ids.size, rejected, dup, notEasy, cardOnly, pending, opened: comboViews, ghost: ghost && !ids.size, survivors };
 }
 
 // ── URL-LIST mode (Gmail → LinkedIn), same reader/filter/output as the sweep ─────────────────────────────
@@ -686,7 +715,7 @@ async function scanUrls(urls) {
     const m = url.match(/currentJobId=(\d+)|\/jobs\/view\/(\d+)/); if (!m) continue;
     const id = m[1] || m[2];
     if (ids.has(id)) continue; ids.add(id);
-    if (seen[id]) { dup++; continue; }
+    if (seen[id] && seen[id].v !== 'card') { dup++; continue; }       // a card mapped by the search (not opened) IS read here
     if (stopNow()) break;
     view();
     const recordUrl = `https://www.linkedin.com/jobs/view/${id}/`;         // canonical URL for the offers map
@@ -757,13 +786,36 @@ if (urlsArg) {
   let first = true;
   const shuffle = (a) => a.map((v) => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
   const zones = [...ALL_LOCATIONS.filter((L) => !isWorld(L)), ...ALL_LOCATIONS.filter(isWorld)];
-  const combos = zones.flatMap((L) => shuffle([...ALL_TITLES]).map((kw) => ({ kw, L, label: `${L.geo || L.loc}/${kw}` })))
+  // TITLE TRAFFIC (owner order 2026-12-16): the CV titles are ranked by LinkedIn's own "N results" (best zone, recorded
+  // on every search → output/linkedin-title-stats.json). Searches go to the titles that carry the most offers:
+  // `--top-titles N` / config "linkedinTopTitles": N keeps the N busiest measured titles (+ any title not measured yet,
+  // so every CV title gets measured once); without it every title runs, busiest first on rotation ties.
+  const TOP = parseInt(arg('--top-titles', String(real(CFG.linkedinTopTitles) && CFG.linkedinTopTitles ? CFG.linkedinTopTitles : 0)), 10) || 0;
+  const tr = Object.fromEntries(ALL_TITLES.map((t) => [t, LG.traffic(t)]));
+  const byTraffic = [...ALL_TITLES].sort((a, b) => (tr[b] ?? Infinity) - (tr[a] ?? Infinity));   // unmeasured first, then busiest
+  const measured = byTraffic.filter((t) => tr[t] != null);
+  const keep = new Set(TOP ? [...byTraffic.filter((t) => tr[t] == null), ...measured.slice(0, TOP)] : ALL_TITLES);
+  console.log(`Title traffic (LinkedIn results, best zone): ${byTraffic.map((t) => `${t} ${tr[t] == null ? '?' : tr[t].toLocaleString('en')}${keep.has(t) ? '' : ' (skipped: low traffic)'}`).join(' · ')}${TOP ? ` — top ${TOP}` : ''}`);
+  const combos = zones.flatMap((L) => shuffle(ALL_TITLES.filter((t) => keep.has(t))).map((kw) => ({ kw, L, label: `${L.geo || L.loc}/${kw}` })))
     .map((c, i) => ({ ...c, i }));
   const last = LG.lastRuns();
   const searchesLeft = Math.max(0, DAILY.searches - LG.budget().searches);
-  const plan = combos.slice().sort((a, b) => (last[a.label] || '').localeCompare(last[b.label] || '') || a.i - b.i)
-    .slice(0, searchesLeft).sort((a, b) => a.i - b.i);                    // the chosen ones, back in zone order
-  console.log(`Sweep plan: ${combos.length} combos (${ALL_TITLES.length} titles × ${zones.length} zones: ${zones.map((L) => L.loc || L.geo).join(' → ')}) · today ${plan.length} (searches left ${searchesLeft}/${DAILY.searches}), least-recently-run first · ${combos.length - plan.length} rotate to the next run`);
+  // ZONE TIERS (2026-12-17, optimization judge): on 12-17 least-recently-run put 9 US + 3 Canada combos first → 105 views,
+  // 86 min, 0 offers that passed the region-lock. Now the user's own places (city · country · region) get the day's
+  // searches; the big remote markets (`market: true`) and Worldwide only get `linkedinMarketSlots` searches (default 2)
+  // and only when not run for `linkedinMarketEvery` days (default 7). --market-slots / --market-every override.
+  const MSLOTS = parseInt(arg('--market-slots', String(real(CFG.linkedinMarketSlots) && CFG.linkedinMarketSlots != null ? CFG.linkedinMarketSlots : 2)), 10);
+  const MEVERY = parseInt(arg('--market-every', String(real(CFG.linkedinMarketEvery) && CFG.linkedinMarketEvery ? CFG.linkedinMarketEvery : 7)), 10);
+  const outer = (c) => !!c.L.market || isWorld(c.L);
+  const order = (a, b) => (last[a.label] || '').localeCompare(last[b.label] || '') || (tr[b.kw] ?? Infinity) - (tr[a.kw] ?? Infinity) || a.i - b.i;
+  const dueOuter = combos.filter((c) => outer(c) && (!last[c.label] || Date.now() - Date.parse(last[c.label]) >= MEVERY * 864e5)).sort(order);
+  const home = combos.filter((c) => !outer(c)).sort(order);
+  const nHome = Math.min(home.length, Math.max(0, searchesLeft - Math.min(MSLOTS, dueOuter.length)));
+  const nOuter = Math.min(dueOuter.length, searchesLeft - nHome);            // a short home list leaves its slots to markets
+  const plan = [...home.slice(0, nHome), ...dueOuter.slice(0, nOuter)]
+    .sort((a, b) => a.i - b.i);                                            // the chosen ones, back in zone order (Worldwide last)
+  if (combos.some(outer)) console.log(`Zone tiers: your places ${nHome}/${home.length} combos · markets/Worldwide ${nOuter} (≤${MSLOTS}/day, each ≥${MEVERY} d apart; ${dueOuter.length} due)`);
+  console.log(`Sweep plan: ${combos.length} combos (${keep.size} titles × ${zones.length} zones: ${zones.map((L) => L.loc || L.geo).join(' → ')}) · today ${plan.length} (searches left ${searchesLeft}/${DAILY.searches}), your places first, then least-recently-run · ${combos.length - plan.length} rotate to the next run`);
   if (!plan.length) console.error(`⏸  LINKEDIN-DAILY-BUDGET: today's ${DAILY.searches} searches are used — resume tomorrow.`);
   for (let k = 0; k < plan.length; k++) {
     const { kw, L, label } = plan[k];
@@ -792,6 +844,14 @@ if (urlsArg) {
   const r = await scanCombo(kwArg, geoArg ? '' : locArg, geoArg);
   writeFileSync(outF, JSON.stringify({ combo: r.combo, scannedIds: r.scannedIds, rejected: r.rejected, dup: r.dup, survivors: r.survivors }, null, 2));
   console.log(`\nSurvivors + JD excerpts → ${outF}  (triage these few, then apply). seen.json: ${Object.keys(seen).length}`);
+}
+if (CARDS.length) {                     // card-only offers (not opened) — same-day runs accumulate, deduped by id
+  const cardsF = arg('--cards-out', 'output/linkedin-cards.json');
+  let prev = {}; try { prev = JSON.parse(readFileSync(cardsF, 'utf8')); } catch {}
+  const today = new Date().toLocaleDateString('sv');
+  const byId = new Map([...(prev.date === today ? prev.cards || [] : []), ...CARDS].map((c) => [c.id, c]));
+  writeFileSync(cardsF, JSON.stringify({ date: today, count: byId.size, cards: [...byId.values()] }, null, 2));
+  console.log(`${CARDS.length} card-only offers (mapped, not opened) → ${cardsF}. After Easy Apply: node engines/offer-reader.mjs --linkedin-cards --in <gmail offers> → node engines/linkedin-scan.mjs --urls output/gmail-harvest/reader-linkedin-pending.json (views left); the rest stay "solo tarjeta" rows.`);
 }
 if (MAPPED.length) {
   const mapF = arg('--map-out', 'output/linkedin-jobs.json');

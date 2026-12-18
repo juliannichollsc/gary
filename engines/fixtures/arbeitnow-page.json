@@ -1,0 +1,10 @@
+{
+  "data": [
+    { "slug": "backend-engineer-acme-1", "company_name": "Acme GmbH", "title": "Backend Engineer (m/w/d)", "description": "<p>Sample description.</p>", "remote": true, "url": "https://www.arbeitnow.com/jobs/companies/acme-gmbh/backend-engineer-acme-1", "tags": ["Software Development"], "job_types": ["full time"], "location": "Berlin", "created_at": 1797465600 },
+    { "slug": "datenanalyst-beta-2", "company_name": "Beta AG", "title": "Datenanalyst Ökonometrie", "description": "<p>Sample.</p>", "remote": true, "url": "https://www.arbeitnow.com/jobs/companies/beta-ag/datenanalyst-beta-2", "tags": [], "job_types": [], "location": "", "created_at": 1797379200 },
+    { "slug": "lagerist-gamma-3", "company_name": "Gamma KG", "title": "Lagerist", "description": "<p>Sample.</p>", "remote": false, "url": "https://www.arbeitnow.com/jobs/companies/gamma-kg/lagerist-gamma-3", "tags": [], "job_types": [], "location": "Hamburg", "created_at": 1797292800 },
+    { "slug": "offsite-4", "company_name": "Delta Ltd", "title": "Frontend Developer", "description": "<p>Sample.</p>", "remote": true, "url": "https://evil.example/jobs/offsite-4", "tags": [], "job_types": [], "location": "Munich", "created_at": 1797292800 }
+  ],
+  "links": { "first": "https://www.arbeitnow.com/api/job-board-api?page=1", "last": null, "prev": null, "next": "https://www.arbeitnow.com/api/job-board-api?page=2" },
+  "meta": { "current_page": 1, "per_page": 300 }
+}

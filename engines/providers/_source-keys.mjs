@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const ENV = { jooble: 'GARY_JOOBLE_KEY' };
+const ENV = { jooble: 'GARY_JOOBLE_KEY', reed: 'GARY_REED_KEY' };
 
 export function sourceKeysPath() {
   if (process.env.GARY_SOURCE_KEYS_FILE) return process.env.GARY_SOURCE_KEYS_FILE;
@@ -18,9 +18,15 @@ export function sourceKeysPath() {
   return path.join(base, 'gary', 'source-keys.json');
 }
 
-/** @param {'jooble'} id @returns {string} '' when not set */
+// Jooble keys are PER COUNTRY SITE (2026-12-17): `jooble` = jooble.org (US), `jooble_<cc>` = <cc>.jooble.org
+// (env GARY_JOOBLE_KEY_<CC>). Settings → Claves de fuentes saves one per country the user registered on.
+export const JOOBLE_COUNTRIES = ['co', 'mx', 'ar', 'cl', 'pe', 'ec', 've', 'uy', 'pa', 'cr', 'br', 'es', 'uk', 'ca', 'de', 'fr', 'nl', 'it', 'ie', 'pt', 'au', 'in'];
+export const joobleKeyId = (host) => { const cc = (String(host).match(/^([a-z]{2})\.jooble\.org$/) || [])[1]; return cc ? `jooble_${cc}` : 'jooble'; };
+
+/** @param {string} id 'jooble' | 'jooble_<cc>' | 'reed' @returns {string} '' when not set */
 export function sourceKey(id) {
-  const fromEnv = String(process.env[ENV[id]] || '').trim();
+  const envName = ENV[id] || (/^jooble_[a-z]{2}$/.test(id) ? `GARY_JOOBLE_KEY_${id.slice(7).toUpperCase()}` : '');
+  const fromEnv = String(process.env[envName] || '').trim();
   if (fromEnv) return fromEnv;
   try { return String(JSON.parse(readFileSync(sourceKeysPath(), 'utf8'))[id] || '').trim(); } catch { return ''; }
 }

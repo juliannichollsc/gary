@@ -18,8 +18,12 @@ export const BLOCK_FILE = 'output/linkedin-block.json';
 export const BUDGET_FILE = 'output/linkedin-budget.json';
 export const ROTATION_FILE = 'output/linkedin-rotation.json';
 // Defaults stay BELOW the 2026-11-25 block (~190 views + ~15 searches). Override per user in
-// config/easyapply-filter.json → "linkedinDaily": { "views": N, "searches": M } or --daily-views / --daily-searches.
-export const DAILY_DEFAULTS = { views: 150, searches: 24 };
+// config/easyapply-filter.json → "linkedinDaily": { "views": N, "searches": M, "pages": P } or --daily-views / --daily-searches.
+// 2026-12-16 (owner order, volume recovery): FEWER, DEEPER searches — 12 typed searches/day (the AI search box is the
+// most sensitive signal: the 11-25 block came at ~15) and a cap of 100 results pages/day, because card-only mapping
+// (linkedin-scan --read easy) now pages deeper without opening offers. Views (offers opened) stay at 150.
+export const DAILY_DEFAULTS = { views: 150, searches: 12, pages: 100 };
+export const TRAFFIC_FILE = 'output/linkedin-title-stats.json';
 
 const today = () => new Date().toLocaleDateString('sv');            // LOCAL YYYY-MM-DD (the user's day)
 const read = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
@@ -37,6 +41,16 @@ export function writeBlock(reason, extra = {}) { write(BLOCK_FILE, { date: today
 
 export function budget() { const b = read(BUDGET_FILE, {}); return b.date === today() ? { views: 0, searches: 0, ...b } : { date: today(), views: 0, searches: 0 }; }
 export function spend(kind, n = 1) { const b = budget(); b[kind] = (b[kind] || 0) + n; write(BUDGET_FILE, b); return b; }
+
+// TITLE TRAFFIC (owner order 2026-12-16): LinkedIn's own "N results" per title × zone, recorded on every search, so the
+// sweep spends its searches on the titles that actually carry offers (a CV title with little traffic gets less).
+// { "<title>": { "<zone>": { results, at } } } — a title's traffic = its best zone (max), unmeasured = null.
+export function titleStats() { return read(TRAFFIC_FILE, {}); }
+export function recordTraffic(title, zone, results) {
+  if (!Number.isFinite(results)) return;
+  const s = titleStats(); s[title] = s[title] || {}; s[title][zone] = { results, at: new Date().toISOString() }; write(TRAFFIC_FILE, s);
+}
+export function traffic(title) { const z = titleStats()[title]; return z ? Math.max(...Object.values(z).map((x) => x.results || 0)) : null; }
 
 export function lastRuns() { return read(ROTATION_FILE, {}); }
 export function markRun(label) { const r = lastRuns(); r[label] = new Date().toISOString(); write(ROTATION_FILE, r); }

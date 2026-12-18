@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Empleos de Full Stack Developer | Indeed (GARY offline fixture)</title>
+<!-- OFFLINE FIXTURE of an Indeed search results page (mosaic job cards). Used ONLY by
+     `GARY_INDEED_FIXTURE=file://…/engines/fixtures/indeed-search.html node engines/board-sweep.mjs --site indeed …`
+     (no account touched). Card markup follows Indeed's stable test ids: a[data-jk], h2.jobTitle span[title],
+     [data-testid=company-name|text-location|myJobsStateDate|indeedApply]. The last two cards are DECOYS (a hidden copy and a
+     synthetic job id, as Indeed serves them since 2026-12) and must NOT be mapped. Update when Indeed's markup changes. -->
+</head><body><main><div id="mosaic-provider-jobcards"><ul>
+<li><div class="cardOutline"><div class="job_seen_beacon">
+  <h2 class="jobTitle"><a data-jk="7f3e91c0b24d8a56" href="/rc/clk?jk=7f3e91c0b24d8a56&amp;from=serp"><span title="Senior Full Stack Developer (React / Node.js)">Senior Full Stack Developer (React / Node.js)</span></a></h2>
+  <span data-testid="company-name">Acme Software</span><div data-testid="text-location">Remoto en Chile</div>
+  <div data-testid="attribute_snippet_testid">$ 8.000.000 por mes</div>
+  <span data-testid="indeedApply">Postúlate rápidamente</span>
+  <span data-testid="myJobsStateDate">Publicado hace 2 días</span>
+</div></div></li>
+<li><div class="cardOutline"><div class="job_seen_beacon">
+  <h2 class="jobTitle"><a data-jk="c41d07e9a3b65f28" href="/rc/clk?jk=c41d07e9a3b65f28&amp;from=serp"><span title="Desarrollador Full Stack">Desarrollador Full Stack</span></a></h2>
+  <span data-testid="company-name">Beta Corp</span><div data-testid="text-location">Valparaíso, Valparaíso</div>
+  <span data-testid="myJobsStateDate">Publicado hace 5 días</span>
+</div></div></li>
+<li><div class="cardOutline"><div class="job_seen_beacon">
+  <h2 class="jobTitle"><a data-jk="2e8b5f6d19c7a043" href="/rc/clk?jk=2e8b5f6d19c7a043&amp;from=serp"><span title="Full Stack Engineer">Full Stack Engineer</span></a></h2>
+  <span data-testid="company-name">Gamma LLC</span><div data-testid="text-location">Remote</div>
+  <span data-testid="myJobsStateDate">Publicado hace 30+ días</span>
+</div></div></li>
+<li><div class="cardOutline" style="display:none"><div class="job_seen_beacon">
+  <h2 class="jobTitle"><a data-jk="b9d27e41c03f5a68" href="/rc/clk?jk=b9d27e41c03f5a68&amp;from=serp"><span title="Senior Full Stack Developer (React / Node.js)">Senior Full Stack Developer (React / Node.js)</span></a></h2>
+  <span data-testid="company-name">Acme Software</span><div data-testid="text-location">Remoto en Chile</div>
+  <span data-testid="myJobsStateDate">Publicado hace 2 días</span>
+</div></div></li>
+<li><div class="cardOutline"><div class="job_seen_beacon">
+  <h2 class="jobTitle"><a data-jk="890abcdef0123456" href="/rc/clk?jk=890abcdef0123456&amp;from=serp"><span title="Desarrollador Full Stack">Desarrollador Full Stack</span></a></h2>
+  <span data-testid="company-name">Beta Corp</span><div data-testid="text-location">Remoto en Chile</div>
+  <span data-testid="myJobsStateDate">Publicado hace 5 días</span>
+</div></div></li>
+</ul></div>
+<p>Filler text so the page is judged as loaded content by board-sweep's settle(): Indeed search results for the query, with filters for date posted, remote, salary, job type, location, company, experience level and education. More jobs are available on the next pages of results for this search.</p>
+</main></body></html>

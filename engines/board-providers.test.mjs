@@ -8,6 +8,7 @@ process.env.GARY_SOURCE_KEYS_FILE = KEYS_FILE;
 import simplyhired, { parsePage as shParse } from './providers/simplyhired.mjs';
 import jooble, { toEpoch } from './providers/jooble.mjs';
 import elempleo, { parsePage as eeParse, listingPath as eePath, ageDays } from './providers/elempleo.mjs';
+import rwfa, { parseFeed as rwParse } from './providers/realworkfromanywhere.mjs';
 let fail = 0;
 const eq = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fail++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ` → got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`); };
 const throwsAsync = async (name, fn, re) => { try { await fn(); eq(name, 'no error', String(re)); } catch (e) { eq(name, re.test(e.message), true); } };
@@ -52,6 +53,11 @@ writeFileSync(KEYS_FILE, JSON.stringify({ jooble: 'file-key-1234567890' }));
 const fCalls = [];
 await jooble.fetch(jEntry, { fetchJson: async (u) => { fCalls.push(u); return { jobs: [] }; } });
 eq('jooble: key read from the user-only file (Settings)', fCalls[0], 'https://jooble.org/api/file-key-1234567890');
+writeFileSync(KEYS_FILE, JSON.stringify({ jooble: 'us-key-1234567890', jooble_co: 'co-key-1234567890' }));
+const cCalls = [];
+await jooble.fetch({ ...jEntry, careers_url: 'https://co.jooble.org/api/' }, { fetchJson: async (u) => { cCalls.push(u); return { jobs: [] }; } });
+eq('jooble: country site uses ITS key (jooble_co), never the US one', cCalls[0], 'https://co.jooble.org/api/co-key-1234567890');
+eq('jooble: country site without its key → [] (no fallback to another country)', await jooble.fetch({ ...jEntry, careers_url: 'https://uk.jooble.org/api/' }, { fetchJson: async () => { throw new Error('must not call'); } }), []);
 rmSync(KEYS_FILE, { force: true });
 
 // ── elempleo (public SEO pages, Colombia — role-agnostic listing) ──
@@ -80,6 +86,14 @@ const eeJobs = await elempleo.fetch({ careers_url: 'https://www.elempleo.com/co/
   { fetchText: async (u) => { eeCalls.push(u); return eeCalls.length === 1 ? fresh : eeHtml.replace('pageIndex&quot;:1', 'pageIndex&quot;:2'); } });
 eq('elempleo: whole listing walked by path, stops past the 7-day window', eeCalls, ['https://www.elempleo.com/co/ofertas-empleo/modalidad-remoto', 'https://www.elempleo.com/co/ofertas-empleo/modalidad-remoto/2']);
 eq('elempleo: all cards of the walked pages returned (scan.mjs gates age + title)', eeJobs.length, 6);
+
+// ── Real Work From Anywhere (public RSS, 2026-12-17) ──
+const rw = rwParse(readFileSync('engines/fixtures/realworkfromanywhere.xml', 'utf8'));
+eq('rwfa: "Role at Company" split, off-host link dropped', rw.map((j) => [j.title, j.company]), [['Senior Backend Engineer', 'Acme Labs'], ['Data Analyst (Remote)', 'Beta & Co']]);
+eq('rwfa: postedAt from pubDate', rw[0].postedAt, Date.UTC(2026, 11, 16, 20, 6, 33));
+eq('rwfa: worldwide location', rw[1].location, 'Remote — Worldwide (work from anywhere)');
+eq('rwfa: detect', Boolean(rwfa.detect({ careers_url: 'https://www.realworkfromanywhere.com/rss.xml' })), true);
+await throwsAsync('rwfa: other host refused', () => rwfa.fetch({ careers_url: 'https://evil.example/rss.xml' }, {}), /untrusted host/);
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed');
 process.exit(fail ? 1 : 0);

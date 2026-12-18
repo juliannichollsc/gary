@@ -7,6 +7,7 @@
 
 mod data;
 mod engines;
+mod hunt;
 mod ingest;
 mod proc;
 mod settings;
@@ -23,6 +24,7 @@ use settings::{
     list_browsers, open_in_browser, check_login, open_path,
 };
 use data::{read_metrics, read_offers, set_offer_status, read_role_map, get_onboarding, set_onboarding};
+use hunt::{read_hunt_runs, list_reports, read_report};
 use ingest::{save_cv, start_ingest, notebooklm_status, connect_notebooklm, save_context, add_context_source};
 
 struct PtyState {
@@ -184,6 +186,7 @@ fn main() {
             browser_status, start_browser, stop_browser,
             list_browsers, open_in_browser, check_login, open_path,
             read_metrics, read_offers, set_offer_status, read_role_map, get_onboarding, set_onboarding,
+            read_hunt_runs, list_reports, read_report,
             save_cv, start_ingest, notebooklm_status, connect_notebooklm,
             save_context, add_context_source,
             run_engine, stop_engine, stop_all_engines

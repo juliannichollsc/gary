@@ -30,6 +30,9 @@ Then re-run the same command. Never log in for the user, never type their creden
 (if they don't want to sign in, report the channel as "sin sesión — no mapeado" in the session summary). Dice and
 Hireline don't run this check (unchanged behavior).
 
+> **Indeed** also runs on this engine since 2026-12-16 (`--site indeed`: the user's session, multi-country from the config,
+> ≤30 views/run, block shared with indeed-apply) — its full runbook lives in the `indeed-offers` skill ("SESSION SEARCH").
+
 ## 1. Map (deterministic, 0 tokens)
 ```
 node engines/board-sweep.mjs --site dice-recs                 # Dice Recommended Jobs (profile-matched), ≤7 days, JD included

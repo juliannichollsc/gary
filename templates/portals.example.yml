@@ -1316,6 +1316,35 @@ job_boards:
     enabled: true
     notes: "Remote board — public JSON API (latest postings, all categories)"
 
+  - name: Real Work From Anywhere
+    careers_url: https://www.realworkfromanywhere.com/rss.xml
+    provider: realworkfromanywhere
+    enabled: true
+    notes: "Remote AND hireable from any country (site rule) — public RSS, 1 request/run (~120 latest); fits users outside US/EU"
+
+  - name: Arbeitnow
+    careers_url: https://www.arbeitnow.com/api/job-board-api
+    provider: arbeitnow
+    remote_only: true
+    queries: []   # optional: the CANDIDATE's CV titles (filled by the LM) — empty = all remote postings
+    enabled: true
+    notes: "DE/EU + remote — free public API (300/page); ≤3 pages/run (max 5), stops at the first page past max_age_days; remote_only keeps remote:true; optional visa_sponsorship: true"
+
+  - name: HN Who is hiring
+    careers_url: https://news.ycombinator.com/submitted?id=whoishiring
+    provider: hnhiring
+    remote_only: true
+    enabled: true
+    notes: "Hacker News monthly 'Who is hiring?' thread (employers post directly) — public Algolia API, 2 requests/run, latest thread only; first line 'Company | Role | Location' parsed, ≤7-day gate on each comment's date"
+
+  - name: Reed
+    careers_url: https://www.reed.co.uk/api/1.0/search
+    provider: reed
+    remote: true
+    queries: []   # the CANDIDATE's CV titles (filled by the LM)
+    enabled: false
+    notes: "UK — official API, needs the USER's own free key (Settings → Claves de fuentes, id reed; docs/api-keys.md); ≤8 queries × 1 page (100)/run; no key → skipped"
+
   - name: Jobspresso
     careers_url: https://jobspresso.co/?feed=job_feed
     provider: jobspresso

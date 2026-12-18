@@ -608,7 +608,7 @@ async function main() {
 
   // Same API hosts as the ATS scan → same lock: never both at once (one bot per site, CLAUDE.md).
   const { acquireSiteLock } = await import('./_site-lock.mjs');
-  await acquireSiteLock('ats-scan');
+  await acquireSiteLock('ats-scan', { http: true });   // HTTP only (no browser): never takes a browser bot slot
   const ctx = makeHttpCtx();
   // --jd <role url>: the JD's requirements straight from the provider's public JSON (Ashby/Lever/Greenhouse/
   // SmartRecruiters) — replaces a WebFetch of a JS-only page or a 700k-char board (0 tokens until the LM reads it).

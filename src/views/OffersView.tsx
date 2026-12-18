@@ -27,7 +27,7 @@ const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in 
 // TODO(spec 07): this in-file mock is DERIVED from data/offers-master.md example rows so the view renders
 // realistically offline. It will be replaced by the Rust `run_engine` / offers-master.md parser, which
 // must emit this exact shape (company-deduped, 0–5 two-way-fit score, [ ]/[x]/[~] status). Candidate-agnostic.
-export type Channel = "Gmail" | "LinkedIn" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Web";
+export type Channel = "Gmail" | "LinkedIn" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Bolsas" | "Web";
 
 export interface Offer {
   id: string;
@@ -59,9 +59,10 @@ export function referralLinks(o: Pick<Offer, "company" | "role">) {
 export const setOfferStatus = (o: Offer, status: OfferStatus) =>
   invoke("set_offer_status", { company: o.company, url: o.url, status });
 
-// "ATS" = ofertas del scanner zero-token de 16 providers (engines/scan.mjs), aparte de las conexiones.
+// "ATS" = ofertas del scanner zero-token (engines/scan.mjs) en tableros ATS de empresas; "Bolsas" = las bolsas de empleo
+// que lee ese mismo scanner (SimplyHired, Jooble, elempleo, tableros remotos), separadas de los ATS (2026-12-17).
 // "Web" = páginas de empresa halladas por la búsqueda web del LM en la sesión (skill source-web, sin bots).
-const CHANNELS: Channel[] = ["Gmail", "LinkedIn", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Web"];
+const CHANNELS: Channel[] = ["Gmail", "LinkedIn", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
 
 
 // ---------- Detalle por oferta (drawer lateral) ----------

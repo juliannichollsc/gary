@@ -78,7 +78,7 @@ running the user's terminal LM CLI, which loads `.claude/skills` + `.claude/agen
 - **COMP:** the comp floor is a negotiation guide, **not a hard filter** — note it, don't auto-drop.
 - **CLOSED postings** ("no longer accepting" / expired) → discard. Authoritative check is the LOGGED-IN tab,
   not guest WebFetch.
-- **Already-applied signals** (GetOnBoard "Ver postulación", Xpert "pitched", LinkedIn confirmation emails) → skip.
+- **Already-applied signals** (GetOnBoard "Ver postulación", LinkedIn confirmation emails) → skip.
 - **Cooldowns / vetting networks:** honor per-company cooldowns; flag live-language-screen vetting roles above the user's declared level (DATA).
 - **"Filtros por defecto" command (chat chip).** When the user sends it, REPORT the current default filters used
   across the connections — read them from **`data/filters.md`** (the local source of truth; it mirrors this gate
@@ -101,7 +101,7 @@ running the user's terminal LM CLI, which loads `.claude/skills` + `.claude/agen
   across SOURCES, not multiple tabs of one site (3 LinkedIn tabs → 429).
 - **LinkedIn anti-block pacing (MANDATORY):** **LinkedIn = ONE `linkedin-scan` process, ONE tab, paced: jittered 4–9 s per offer (≤10/min), 8–15 s per results page, 60–150 s per combo, ≤120 views/run; NEVER split LinkedIn into parallel workers/tabs; on 429/checkpoint/"unusual activity" the engine stops → do NOT retry the same day** (incident 2026-10-28: 0.9 s/offer + parallel workers put the account into LinkedIn's integrity check). Full rule: `source-linkedin` §1.
 - **Per-board specifics** (LinkedIn EasyApply, Gmail alerts, Himalayas Cloudflare, GetOnBoard early-stop,
-  Computrabajo/Indeed/xpertdirect/tecla/vanhack) → each `source-*` / `*-offers` skill + `docs/operating-rules.md` §4.
+  Computrabajo/Indeed/tecla/vanhack) → each `source-*` / `*-offers` skill + `docs/operating-rules.md` §4.
 - **Login once per site** in the automation browser (persists in its profile). Google OAuth is usually blocked
   → email+password; GetOnBoard accepts LinkedIn/GitHub OAuth. A not-logged-in site fails its sweep → prompt the user.
 

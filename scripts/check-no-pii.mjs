@@ -3,7 +3,7 @@
 // GARY is candidate-agnostic: every fact about the user lives in their NotebookLM RAG and in GITIGNORED generated
 // files (data/cv/base/*, config/easyapply-filter.json, output/). This check fails when a TRACKED file carries
 // something that looks like a real person's data. It knows NOTHING about any user — it only looks for SHAPES:
-//   · generated user files that must never be tracked (only their *.example templates are)
+//   · generated user files that must never be tracked (only their *.example templates are) · anything under reports/
 //   · real-looking e-mails, phone numbers and LinkedIn profile handles outside tests / templates / placeholders
 // Usage: node scripts/check-no-pii.mjs        (exit 1 + the offending lines when something is found)
 import { execFileSync } from 'node:child_process';
@@ -15,7 +15,10 @@ const problems = [];
 // 1) Generated, user-specific files: only the *.example template may be tracked.
 const MUST_NOT_TRACK = [/^data\/cv\/base\/(?!.*\.example$)/, /^config\/easyapply-filter\.json$/, /^data\/offers-master\.md$/,
   /^data\/metrics\.md$/, /^data\/orchestrator-state\.md$/, /^portals\.yml$/, /^output\//, /(^|\/)\.env$/];
+// Local reports (per-offer evaluations + the weekly hunt audit of engines/hunt-report.mjs) never enter the repo.
+const REPORTS = /^reports\//;
 for (const f of files) if (MUST_NOT_TRACK.some((re) => re.test(f))) problems.push(`${f}: generated user file is tracked (keep only its .example)`);
+for (const f of files) if (REPORTS.test(f)) problems.push(`${f}: local report is tracked (reports/ is gitignored — git rm --cached it)`);
 
 // 1b) Tracked hunt skeletons must stay EMPTY (the user's applications are written there at run time — never commit
 // them): data/applications.md may only hold its header + commented example rows.

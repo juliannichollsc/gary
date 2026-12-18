@@ -114,7 +114,9 @@ let PLACES = (arg('--places', '') || '').split('|').map((x) => x.trim().toLowerC
 if (!PLACES.length) {
   try {
     const cfg = JSON.parse(readFileSync('config/easyapply-filter.json', 'utf8'));
-    PLACES = [...(cfg.locations || []).map((l) => l.loc), cfg.city].filter((x) => x && !/\{\{/.test(x)).map((x) => String(x).toLowerCase());
+    // `market: true` zones (United States, EU, … — searched for remote offers only, owner order 2026-12-16) are NOT
+    // places the user can work from → never eligible here.
+    PLACES = [...(cfg.locations || []).filter((l) => !l.market).map((l) => l.loc), cfg.city].filter((x) => x && !/\{\{/.test(x)).map((x) => String(x).toLowerCase());
   } catch {}
 }
 PLACES = [...new Set(PLACES.flatMap((p) => ALIASES[p] || [p]))].filter((p) => p !== 'worldwide');

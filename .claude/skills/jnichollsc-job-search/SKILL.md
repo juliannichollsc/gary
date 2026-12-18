@@ -15,8 +15,7 @@ context** (GARY is candidate-agnostic; candidate facts live in the **NotebookLM 
 - **`docs/operating-rules.md`** — the user-agnostic methodology (two-way-fit gate, browser/CDP rules,
   fill-to-Submit, ask-on-untracked).
 - **`docs/career-ops-map.md`** — the per-board runbook (blocks/anti-bot · automation · pagination ·
-  WebFetch filtering) for LinkedIn, Gmail, GetOnBoard, Himalayas, Computrabajo, Indeed, Tecla, VanHack,
-  XpertDirect.
+  WebFetch filtering) for LinkedIn, Gmail, GetOnBoard, Himalayas, Computrabajo, Indeed, Tecla, VanHack.
 - Per-board skills: `source-linkedin` · `source-gmail` · `source-getonbrd` · `source-himalayas` ·
-  `getonbrd-offers` · `indeed-offers` · `computrabajo-offers` · `tecla-offers` · `vanhack-offers` ·
-  `xpertdirect-offers`. Engine/answers: `chrome-autoapply` · `easyapply-autofill`.
+  `getonbrd-offers` · `indeed-offers` · `computrabajo-offers` · `tecla-offers` · `vanhack-offers`.
+  Engine/answers: `chrome-autoapply` · `easyapply-autofill`.

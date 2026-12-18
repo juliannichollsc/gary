@@ -5,7 +5,8 @@
 // without a key it returns nothing and says how to add one (docs/api-keys.md) — never an error.
 //   POST https://<cc.>jooble.org/api/<key>  body { keywords, location, page }  → { totalCount, jobs[] }
 // The key is PER COUNTRY SITE (a jooble.org key = US jobs; uk.jooble.org = UK, …) — careers_url's host must be the
-// site the user registered on. The key lives in the user-only file written by Settings → Claves de fuentes
+// site the user registered on. Several countries = one portals entry per site, each with its own saved key
+// (`jooble` for jooble.org, `jooble_<cc>` for <cc>.jooble.org — 2026-12-17). The key lives in the user-only file written by Settings → Claves de fuentes
 // (_source-keys.mjs; env GARY_JOOBLE_KEY overrides) — never in portals.yml, never in a log line.
 //
 // portals.yml → job_boards:
@@ -20,7 +21,7 @@
 // _http breaker stops the host for the run). `datecreatedfrom` (today − max_age_days, default 7) filters by date server-side (live-tested 2026-12-15); scan.mjs's
 // ≤7-day gate still checks `updated`. The REST API has NO remote filter (the website's loc=2/date=3 are ignored).
 
-import { sourceKey } from './_source-keys.mjs';
+import { sourceKey, joobleKeyId } from './_source-keys.mjs';
 
 const HOST_RE = /^([a-z]{2}\.)?jooble\.org$/;
 const MAX_QUERIES = 8;
@@ -64,8 +65,9 @@ export default {
 
   async fetch(entry, ctx) {
     const base = assertUrl(entry.careers_url);
-    const key = sourceKey('jooble');
-    if (!key) { console.log('ℹ jooble: no key (optional source) — add a free one: docs/api-keys.md'); return []; }
+    const kid = joobleKeyId(base.hostname);              // one key per country site (jooble.org = US)
+    const key = sourceKey(kid);
+    if (!key) { console.log(`ℹ jooble: no key for ${base.hostname} (${kid}, optional source) — add a free one: docs/api-keys.md`); return []; }
     if (!/^[A-Za-z0-9-]{8,80}$/.test(key)) throw new Error('jooble: the saved key has an unexpected format');
     const queries = (Array.isArray(entry.queries) ? entry.queries : []).map((q) => String(q).trim()).filter(Boolean).slice(0, MAX_QUERIES);
     if (!queries.length) throw new Error('jooble: no queries — set job_boards[Jooble].queries to the candidate\'s CV titles');

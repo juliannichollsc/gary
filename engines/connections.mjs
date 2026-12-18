@@ -54,9 +54,59 @@ export const CONNECTIONS = [
     yes: 'a[href="/candidate/dashboard"]',
     no: { sel: 'a[href*="/login?app=candidate"], a[href*="/signup?app=candidate"]', text: /^(sign ?in|sign ?up)$/i },
     why: 'the board renders logged out; "My dashboard" points to /candidate/dashboard only inside a session (logged out it goes to /login?app=candidate, next to "Sign in" / "Sign up")' },
+  // ── MORE CONNECTIONS (2026-12-17, Sidebar "Más conexiones", map only — board-sweep link-board adapters + skill
+  // source-more-boards). Every one is BETA: generic text rule until the user's first login maps a yes-marker. `region`
+  // groups them in the Sidebar. Exact `www.` hosts on purpose: the base-domain fallback of connectionFor/findTab is the
+  // last two labels, which for occ.com.mx / bumeran.com.ar / catho.com.br / seek.com.au is the country suffix.
+  ...[
+    ['Torre', 'https://torre.ai/', 'torre.ai', 'global'],
+    ['Wellfound', 'https://wellfound.com/login', 'wellfound.com', 'global'],
+    ['Welcome to the Jungle', 'https://www.welcometothejungle.com/', 'www.welcometothejungle.com', 'global'],
+    ['Tecla', 'https://app.tecla.io/', 'app.tecla.io', 'global'],
+    ['VanHack', 'https://vanhack.com/', 'vanhack.com', 'global'],
+    ['OCC Mundial', 'https://www.occ.com.mx/', 'www.occ.com.mx', 'latam'],
+    ['Bumeran', 'https://www.bumeran.com.ar/', 'www.bumeran.com.ar', 'latam'],
+    ['Laborum', 'https://www.laborum.cl/', 'www.laborum.cl', 'latam'],
+    ['Catho', 'https://www.catho.com.br/', 'www.catho.com.br', 'latam'],
+    ['Magneto', 'https://www.magneto365.com/co', 'www.magneto365.com', 'latam'],
+    // 2026-12-18 (owner: "las que más tráfico manejen de Latinoamérica, falta Centroamérica") — Similarweb "Jobs and
+    // Employment" top-5 per country, Nov 2026 (+ Techmap postings): ZonaJobs AR #5 · Multitrabajos EC #2 · Chiletrabajos
+    // CL #2 · Trabajando CL #3 · InfoJobs BR #2 · Konzerta PA #2 · Tecoloco = regional CA board (CR/GT/SV/HN/NI/DO).
+    ['ZonaJobs', 'https://www.zonajobs.com.ar/', 'www.zonajobs.com.ar', 'latam'],
+    ['Multitrabajos', 'https://www.multitrabajos.com/', 'www.multitrabajos.com', 'latam'],
+    ['Chiletrabajos', 'https://www.chiletrabajos.cl/chtlogin', 'www.chiletrabajos.cl', 'latam'],
+    ['Trabajando', 'https://www.trabajando.cl/', 'www.trabajando.cl', 'latam'],
+    ['InfoJobs Brasil', 'https://www.infojobs.com.br/', 'www.infojobs.com.br', 'latam'],
+    ['Konzerta', 'https://www.konzerta.com/', 'www.konzerta.com', 'ca'],
+    ['Tecoloco', 'https://www.tecoloco.com/', 'www.tecoloco.com', 'ca'],
+    ['ZipRecruiter', 'https://www.ziprecruiter.com/', 'www.ziprecruiter.com', 'na'],
+    ['InfoJobs', 'https://www.infojobs.net/', 'www.infojobs.net', 'eu'],
+    ['StepStone', 'https://www.stepstone.de/', 'www.stepstone.de', 'eu'],
+    ['SEEK', 'https://www.seek.com.au/', 'www.seek.com.au', 'apac'],
+    ['Naukri', 'https://www.naukri.com/nlogin/login', 'www.naukri.com', 'apac'],
+  ].map(([site, loginUrl, host, region]) => ({ site, loginUrl, host, region, generic: true, beta: true,
+    why: `NEW ${['ZonaJobs', 'Multitrabajos', 'Chiletrabajos', 'Trabajando', 'InfoJobs Brasil', 'Konzerta', 'Tecoloco'].includes(site) ? '2026-12-18' : '2026-12-17'} — generic text rule until the user's first login maps a session yes-marker (connections protocol)` }))
+    // MAPPED after the user's first login:
+    .map((c) => (c.site === 'Wellfound' ? { ...c, generic: false, beta: false,
+      yes: 'a[href="/jobs/applications"], a[href="/jobs/messages"], a[href^="/profile/edit"]',
+      why: 'MAPPED 2026-12-17 (user logged in): the candidate nav (Applied / Messages / Profile edit) exists only signed in; job listings render logged out' } : c))
+    .map((c) => (c.site === 'Welcome to the Jungle' ? { ...c, generic: false, beta: false,
+      yes: '[data-testid="nav-logout-button"], a[href*="/me/application-tracker"], a[href*="/me/settings"]',
+      why: 'MAPPED 2026-12-18 (user logged in): the generic rule read NO because the footer always shows "Have an account? Log in" (/authenticate/signin); the header Log out button + the /me/ candidate links (application tracker, settings) exist only signed in' } : c))
+    .map((c) => (c.site === 'Magneto' ? { ...c, generic: false, beta: false,
+      yes: '[class*="bottom--authenticated"], [aria-controls^="magneto-user-menu"]',
+      tabPath: /^\/[a-z]{2}(\/|$)/,
+      why: 'MAPPED 2026-12-18 (user logged in): www pages render logged out; signed in the header section gets the "…bottom--authenticated" class and the avatar button opens the magneto-user-menu (CSS-module hash suffixes change → attribute-contains selectors). The root www.magneto365.com/ is a global landing with NO session UI → Conectar opens /co and Verificar prefers a /<cc>/ tab (tabPath)' } : c))
+    .map((c) => (c.site === 'Torre' ? { ...c, generic: false, beta: false,
+      // Flutter web app: everything is drawn on a <canvas> → body text is EMPTY and the generic rule always read "wall/blank"
+      // (2026-12-17, the user was logged in). Session = the same-origin GET the Torre app itself makes on every load:
+      // /api/users/me/flags → 200 + {username} only inside a session (values never read or logged).
+      api: { path: '/api/users/me/flags', key: 'username' },
+      why: 'Flutter canvas app (no DOM text): the app\'s own /api/users/me/flags answers 200 + username only signed in' } : c)),
 ];
 
-const base = (h) => String(h || '').split('.').slice(-2).join('.');
+// registrable domain — 3 labels for 2-level country suffixes (occ.com.mx ≠ any other .com.mx tab; same rule as _site-lock.mjs)
+const base = (h) => { const p = String(h || '').toLowerCase().split('.'); return p.slice(/\.(com|co|net|org|gob|gov|edu|ac|or|ne)\.[a-z]{2}$/i.test(String(h || '')) ? -3 : -2).join('.'); };
 export const hostOf = (u) => { try { return new URL(String(u).startsWith('http') ? u : 'https://' + u).host; } catch { return String(u); } };
 export const connectionFor = (urlOrHost) => {
   const h = hostOf(urlOrHost);
@@ -69,6 +119,20 @@ const LOGIN_URL = /\/(login|signin|sign-in|register|authwall|checkpoint|uas\/log
 export async function verifyPage(page, conn) {
   try { await page.waitForLoadState('load', { timeout: 15000 }); } catch { /* still poll */ }
   const start = Date.now();
+  // `api` rule (opt-in, one site at a time): a same-origin GET the site's OWN app makes on load — 2xx + the key present ⇒
+  // logged in; 401/403 or no key ⇒ not. For canvas apps (Flutter) that render no DOM text. Only status/key presence is read.
+  if (conn && conn.api) {
+    for (let t = 0; t < 3; t++) {
+      const r = await page.evaluate(async ({ path, key }) => {
+        try { const x = await fetch(path, { credentials: 'include', headers: { accept: 'application/json' } }); let j = null; try { j = await x.json(); } catch {} return { status: x.status, has: !!(j && typeof j === 'object' && j[key]) }; }
+        catch { return { status: 0, has: false }; }
+      }, conn.api).catch(() => ({ status: 0, has: false }));
+      if (r.status >= 200 && r.status < 300) return r.has ? { yes: true, how: 'session API' } : { yes: false, how: 'session API: no account' };
+      if (r.status === 401 || r.status === 403) return { yes: false, how: `session API ${r.status}` };
+      await page.waitForTimeout(1500);
+    }
+    return { yes: false, how: 'session API unreachable' };
+  }
   if (conn && !conn.generic) {
     const noSrc = conn.no ? conn.no.text.source : '';
     for (;;) {
@@ -117,5 +181,10 @@ export async function verifyPage(page, conn) {
 export function findTab(ctx, urlOrHost) {
   const h = hostOf(urlOrHost);
   const hp = (p) => { try { return new URL(p.url()).host; } catch { return ''; } };
+  // `tabPath` (OPT-IN, per connection — 2026-12-18, Magneto): among the site's tabs prefer one whose path matches, because
+  // the site's root is a landing page without any session UI. Undefined for every other connection = unchanged.
+  const tp = connectionFor(urlOrHost)?.tabPath;
+  const pathOk = (p) => { try { return tp.test(new URL(p.url()).pathname); } catch { return false; } };
+  if (tp) { const pref = ctx.pages().find((p) => hp(p) === h && pathOk(p)); if (pref) return pref; }
   return ctx.pages().find((p) => hp(p) === h) || ctx.pages().find((p) => base(hp(p)) === base(h)) || null;
 }

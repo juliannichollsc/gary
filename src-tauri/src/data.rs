@@ -6,7 +6,7 @@ use tauri::Manager;
 
 use crate::settings::project_root;
 
-const SOURCES: [&str; 12] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Web"];
+const SOURCES: [&str; 13] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
 
 // Parse `data/metrics.md` "## Hunts" rows → { hunts: Hunt[] } (matches src/metrics.ts). Empty if no rows.
 // Row: `- {date} — {model} — tokens={T} — total={N} — real={M} — LinkedIn:a, Gmail:b, …`
@@ -65,11 +65,41 @@ fn channel_of(s: &str) -> Option<&'static str> {
     else if l.contains("indeed") { Some("Indeed") }
     else if l.contains("linkedin") { Some("LinkedIn") }
     else if l.contains("gmail") { Some("Gmail") }
-    // ATS = zero-token 18-provider scanner (engines/scan.mjs). Resolve by ATS host, or the `## CANAL ATS` header.
+    // "Más conexiones" (2026-12-17, beta session boards, map only): URL host or `## CANAL <name>` header → its Conexiones name.
+    else if l.contains("torre.ai") || l.contains("canal torre") { Some("Torre") }
+    else if l.contains("wellfound.com") || l.contains("canal wellfound") { Some("Wellfound") }
+    else if l.contains("welcometothejungle.com") || l.contains("canal welcome to the jungle") { Some("Welcome to the Jungle") }
+    else if l.contains("tecla.io") || l.contains("canal tecla") { Some("Tecla") }
+    else if l.contains("vanhack.com") || l.contains("canal vanhack") { Some("VanHack") }
+    else if l.contains("occ.com.mx") || l.contains("canal occ") { Some("OCC Mundial") }
+    else if l.contains("bumeran.com") || l.contains("canal bumeran") { Some("Bumeran") }
+    else if l.contains("laborum.cl") || l.contains("canal laborum") { Some("Laborum") }
+    else if l.contains("catho.com.br") || l.contains("canal catho") { Some("Catho") }
+    else if l.contains("magneto365.com") || l.contains("canal magneto") { Some("Magneto") }
+    // 2026-12-18: top LATAM + Central America boards (Similarweb Nov 2026). Brasil before InfoJobs: its header contains "canal infojobs".
+    else if l.contains("zonajobs.com.ar") || l.contains("canal zonajobs") { Some("ZonaJobs") }
+    else if l.contains("multitrabajos.com") || l.contains("canal multitrabajos") { Some("Multitrabajos") }
+    else if l.contains("chiletrabajos.cl") || l.contains("canal chiletrabajos") { Some("Chiletrabajos") }
+    else if l.contains("trabajando.cl") || l.contains("canal trabajando") { Some("Trabajando") }
+    else if l.contains("infojobs.com.br") || l.contains("canal infojobs brasil") { Some("InfoJobs Brasil") }
+    else if l.contains("konzerta.com") || l.contains("canal konzerta") { Some("Konzerta") }
+    else if l.contains("tecoloco.") || l.contains("estascontratado.com") || l.contains("canal tecoloco") { Some("Tecoloco") }
+    else if l.contains("ziprecruiter.com") || l.contains("canal ziprecruiter") { Some("ZipRecruiter") }
+    else if l.contains("infojobs.net") || l.contains("canal infojobs") { Some("InfoJobs") }
+    else if l.contains("stepstone.de") || l.contains("canal stepstone") { Some("StepStone") }
+    else if l.contains("seek.com.au") || l.contains("canal seek") { Some("SEEK") }
+    else if l.contains("naukri.com") || l.contains("canal naukri") { Some("Naukri") }
+    // Bolsas = JOB BOARDS read by the zero-token scanner (engines/scan.mjs keyword/feed providers) — separated from the
+    // real ATS boards on 2026-12-17 (owner: "separar el empleo de los ats"). Checked before ATS (URL host or header).
+    else if l.contains("simplyhired.") || l.contains("jooble.org") || l.contains("elempleo.com") || l.contains("workingnomads.com")
+         || l.contains("jobspresso.co") || l.contains("remotive.com") || l.contains("remoteok.com") || l.contains("weworkremotely.com")
+         || l.contains("jobicy.com") || l.contains("themuse.com") || l.contains("solid.jobs") || l.contains("realworkfromanywhere.com")
+         || l.contains("arbeitnow.com") || l.contains("news.ycombinator.com") || l.contains("reed.co.uk")
+         || l.contains("canal bolsas") { Some("Bolsas") }
+    // ATS = employer boards on an ATS (Greenhouse/Ashby/Lever/…) found by the same scanner, or the `## CANAL ATS` header.
     else if l.contains("greenhouse.io") || l.contains("ashbyhq.com") || l.contains("lever.co")
          || l.contains("workable.com") || l.contains("smartrecruiters.com") || l.contains("recruitee.com")
-         || l.contains("myworkdayjobs.com") || l.contains("workday") || l.contains("workingnomads.com")
-         || l.contains("jobspresso.co") || l.contains("simplyhired.") || l.contains("jooble.org") || l.contains("elempleo.com") || l.contains("canal ats") { Some("ATS") }
+         || l.contains("myworkdayjobs.com") || l.contains("workday") || l.contains("canal ats") { Some("ATS") }
     else { None }
 }
 
@@ -328,8 +358,23 @@ mod tests {
         // a company page on any host never resolves to Web by URL (read_offers keeps the section instead)
         assert_eq!(channel_of("https://webflow.com/careers/123"), None);
         assert_eq!(channel_of("https://boards.greenhouse.io/acme/jobs/1"), Some("ATS"));
-        assert_eq!(channel_of("https://www.simplyhired.com/job/KEY1"), Some("ATS"));
-        assert_eq!(channel_of("https://www.elempleo.com/co/ofertas-trabajo/x-1"), Some("ATS"));
+        assert_eq!(channel_of("https://www.simplyhired.com/job/KEY1"), Some("Bolsas"));
+        assert_eq!(channel_of("https://www.elempleo.com/co/ofertas-trabajo/x-1"), Some("Bolsas"));
+        assert_eq!(channel_of("https://www.workingnomads.com/job/go/1/"), Some("Bolsas"));
+        assert_eq!(channel_of("## CANAL Bolsas — bolsas de empleo (API)"), Some("Bolsas"));
+        assert_eq!(channel_of("https://news.ycombinator.com/item?id=1"), Some("Bolsas"));
+        assert_eq!(channel_of("## CANAL ATS"), Some("ATS"));
+        // "Más conexiones" (2026-12-17): host or section header → the Conexiones name
+        assert_eq!(channel_of("https://torre.ai/post/AbC123xy-dev"), Some("Torre"));
+        assert_eq!(channel_of("https://www.occ.com.mx/empleo/oferta/19876543-dev/"), Some("OCC Mundial"));
+        assert_eq!(channel_of("https://www.stepstone.de/stellenangebote--Dev--12345678-inline.html"), Some("StepStone"));
+        assert_eq!(channel_of("## CANAL Welcome to the Jungle — beta"), Some("Welcome to the Jungle"));
+        assert_eq!(channel_of("https://www.magneto365.com/co/empleos/desarrollador-full-stack-ia-1142392"), Some("Magneto"));
+        assert_eq!(channel_of("https://www.tecoloco.co.cr/1135761/arquitecto-de-software.aspx"), Some("Tecoloco"));
+        assert_eq!(channel_of("https://www.chiletrabajos.cl/trabajo/analista-desarrollador-3944689"), Some("Chiletrabajos"));
+        assert_eq!(channel_of("## CANAL InfoJobs Brasil"), Some("InfoJobs Brasil"));
+        assert_eq!(channel_of("## CANAL InfoJobs"), Some("InfoJobs"));
+        assert_eq!(channel_of("https://www.linkedin.com/jobs/view/1/"), Some("LinkedIn"));
     }
 
     #[test]

@@ -108,5 +108,4 @@ default, so apply the location rule carefully:
   NotebookLM RAG (`notebooklm-ai-plugin`) / `config/profile.yml` / `cv-data.md`.
 - Hard rules, per-offer workflow, network architecture, CDP serialization → `gary-job-search` +
   `docs/operating-rules.md`; per-board runbook → `docs/career-ops-map.md §4.7`.
-- Sibling profile-apply / vetting-gated nodes (one-click, no fields, hand-off) → `tecla-offers`,
-  `xpertdirect-offers`, `getonbrd-offers`.
+- Sibling profile-apply / vetting-gated nodes (one-click, no fields, hand-off) → `tecla-offers`, `getonbrd-offers`.

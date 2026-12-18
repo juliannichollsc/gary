@@ -61,7 +61,7 @@
 | Dover | `source-boards` | `dover-jobs.mjs` (own engine) | logged-in CDP tab + same-origin JSON API (remote + past week, by date — no keywords) | map only → user applies on the company's Dover form | serial, 8–15 s/list call, 4–9 s/JD, block → no retry same day |
 | Web — company career pages | `source-web` | `web-companies.mjs` (0-token helper: Wikidata employer map + link classify + safety + careers-page resolve (ATS / JSON-LD / sitemap) + ATS list APIs + JD pre-rank; no browser) · `web-discovery.mjs` · `web-providers/*` | in-session LM web search, filters from the RAG / `gary-context.md` | DIRECT employer pages only (boards/marketplaces rejected) · map only → the user applies on the company's own page (`apply: manual`) | **in-session only, never a background agent**; 1 fetch at a time |
 | Indeed | `indeed-offers` | `indeed-apply.mjs` (CDP, apply only) | anonymous WebFetch (page-1) | Indeed Apply → auto-fill to review; company-site apply = MANUAL for the user (`indeed-manual.json`) | WebFetch parallel; apply serial on CDP |
-| Tecla / VanHack / XpertDirect | `tecla-offers` · `vanhack-offers` · `xpertdirect-offers` | — | login-gated CDP | one-click profile apply / "Pitch" (user's click), vetting gate | CDP serial |
+| Tecla / VanHack | `tecla-offers` · `vanhack-offers` | — | login-gated CDP | one-click profile apply (user's click), vetting gate | CDP serial |
 | A new board | `website-analyzer` | `inspect-session-site.mjs` | scout | classify, then add a `source-<site>` skill | — |
 
 Every board skill documents four dimensions: **blocks/anti-bot · automation · pagination · WebFetch

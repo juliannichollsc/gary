@@ -602,7 +602,8 @@ function guardStatusFor(code) {
 async function main() {
   const args = process.argv.slice(2);
   // Counts as one bot in the machine budget (one ATS scan at a time; HTTP-only but long and network-heavy).
-  if (!args.includes('--dry-run')) await acquireSiteLock('ats-scan');
+  // HTTP only → no browser slot (hunt-runner lane c); --verify opens Playwright pages → a normal browser bot
+  if (!args.includes('--dry-run')) await acquireSiteLock('ats-scan', { http: !args.includes('--verify') });
   const dryRun = args.includes('--dry-run');
   const verify = args.includes('--verify');
   // Opt-in: on an anti-bot challenge (e.g. pracuj.pl Cloudflare wall), retry the

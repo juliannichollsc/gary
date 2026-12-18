@@ -1,0 +1,9 @@
+{
+  "results": [
+    { "jobId": 50000001, "employerId": 1, "employerName": "Acme Ltd", "jobTitle": "Backend Developer", "locationName": "London", "minimumSalary": null, "maximumSalary": null, "currency": "GBP", "expirationDate": "31/01/2027", "date": "15/12/2026", "jobDescription": "Sample description...", "applications": 3, "jobUrl": "https://www.reed.co.uk/jobs/backend-developer/50000001" },
+    { "jobId": 50000002, "employerId": 2, "employerName": "Beta Group", "jobTitle": "Data <b>Analyst</b>", "locationName": "Manchester", "date": "1/12/2026", "jobUrl": "https://evil.example/jobs/50000002" },
+    { "jobId": "not-a-number", "employerName": "Gamma", "jobTitle": "Broken row", "locationName": "Leeds", "date": "10/12/2026", "jobUrl": "https://www.reed.co.uk/jobs/x/1" }
+  ],
+  "ambiguousLocations": [],
+  "totalResults": 3
+}

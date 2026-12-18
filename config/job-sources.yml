@@ -28,7 +28,15 @@
 # priority = P1 ≥100k new jobs/month or traffic top-15 · P2 ≥20k or traffic top-50 · P3 the rest (niche / small)
 
 version: 2
-updated: 2026-12-15
+updated: 2026-12-18
+# 2026-12-18 LATAM / Central America refresh — Similarweb "Jobs and Employment" TOP-5 per country, Nov 2026 (public pages show
+# ranks 1–5 only; non-job sites Similarweb files there are ignored): CO computrabajo · magneto365 · elempleo │ MX indeed ·
+# computrabajo · occ │ AR computrabajo · hiringroom (ATS) · bumeran · zonajobs │ CL computrabajo · chiletrabajos · trabajando
+# · laborum · indeed │ BR indeed · infojobs.com.br · glassdoor │ EC computrabajo · multitrabajos · hiringroom │ PE computrabajo
+# #1 · indeed #4 │ VE / UY computrabajo #1 │ GT computrabajo #1 │ PA computrabajo · konzerta │ CR indeed · elempleo ·
+# computrabajo │ DO no job board in the top-5 │ HN / SV no Similarweb page → Tecoloco (regional CA board since 2001, own
+# claim) + Computrabajo. Techmap Nov 2026 new jobs per country (all sources): PR 15.7k · GT 11.6k · CR 10.2k · EC 8.4k ·
+# DO 5.8k · VE 5.6k · SV 4.6k · UY 4.1k · HN 3.5k · PA 3.4k · NI 2.0k · BO 1.8k · PY 1.6k.
 
 # ── 1. Employer-direct ATS hosts (9 of the top-50 job sites by traffic are ATS — the biggest pool of DIRECT offers) ──
 ats:
@@ -68,15 +76,20 @@ global:
   - { name: Remotive, remoteOnly: true,          domain: remotive.com,       postings: 43700, access: channel, status: wired }
   - { name: We Work Remotely, remoteOnly: true,  domain: weworkremotely.com, access: channel, status: wired }
   - { name: Remote OK, remoteOnly: true,         domain: remoteok.com,       postings: 420, access: channel, status: wired }
+  - { name: Real Work From Anywhere, remoteOnly: true, domain: realworkfromanywhere.com, access: channel, status: wired, notes: "public RSS, every posting hireable from any country — scan.mjs provider `realworkfromanywhere` (2026-12-17)" }
   - { name: "Working Nomads / Jobspresso / Jobicy / The Muse", remoteOnly: true, domain: various, access: channel, status: wired }
   - { name: Dover,             domain: jobs.dover.com,     access: channel, status: wired, notes: "map only" }
   - { name: SimplyHired,       domain: simplyhired.com,    postings: 480500, access: channel, status: wired, notes: "#1 by postings — scan.mjs provider `simplyhired` (public /search pages, results JSON, no login/key; queries = the CV titles)" }
   - { name: Jooble,            domain: jooble.org,         traffic: 11, access: api-key, status: wired, notes: "~70 countries — scan.mjs provider `jooble`; OPTIONAL: runs only with the user's own free key (per country site, docs/api-keys.md)" }
   - { name: Built In,          domain: builtin.com,        postings: 40700, access: web, status: candidate, priority: P2, route: "links out to employer ATS → Web channel harvests the ATS" }
-  - { name: Wellfound,         domain: wellfound.com,      postings: 13400, access: session, status: candidate, priority: P2, notes: "startups US + remote" }
+  - { name: Torre,             domain: torre.ai,           access: session, status: candidate, priority: P2, notes: "global talent network — BETA connection 2026-12-17: Conexiones login + `board-sweep --site torre` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+  - { name: Tecla, remoteOnly: true,    domain: app.tecla.io,       access: session, status: candidate, priority: P3, notes: "LATAM→US remote marketplace, profile/vetting apply — BETA connection 2026-12-17: login check only, `board-sweep --site tecla` prints ⏸ TECLA-MANUAL (open-and-hand-off, skill tecla-offers)" }
+  - { name: VanHack,           domain: vanhack.com,        access: session, status: candidate, priority: P3, notes: "relocation marketplace, video-gated apply — BETA connection 2026-12-17: login check only, `board-sweep --site vanhack` prints ⏸ VANHACK-MANUAL (open-and-hand-off, skill vanhack-offers)" }
+  - { name: Xpert Direct,      domain: xpertdirect.io,     access: excluded, status: excluded, why: "RETIRED 2026-12-18 (owner): no browsable offers — you sign up and matches arrive by e-mail; nothing to map (the alerts still reach the Gmail channel)" }
+  - { name: Wellfound,         domain: wellfound.com,      postings: 13400, access: session, status: candidate, priority: P2, notes: "startups US + remote — BETA connection 2026-12-17: Conexiones login + `board-sweep --site wellfound` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
   - { name: eFinancialCareers, domain: efinancialcareers.com, postings: 22500, access: session, status: candidate, priority: P2, notes: "finance — UK/US/HK/SG" }
-  - { name: HN Who is hiring,  domain: news.ycombinator.com, access: public-api, status: candidate, priority: P3, route: "hn.algolia.com public API — monthly thread, employers post directly" }
-  - { name: Arbeitnow,         domain: arbeitnow.com,      access: public-api, status: candidate, priority: P3, route: "documented free API (DE/EU + remote, visa filter)" }
+  - { name: HN Who is hiring,  domain: news.ycombinator.com, access: public-api, status: wired, notes: "scan.mjs provider `hnhiring` (2026-12-17) — hn.algolia.com public API, latest monthly thread, employers post directly; 2 requests/run" }
+  - { name: Arbeitnow,         domain: arbeitnow.com,      access: public-api, status: wired, notes: "scan.mjs provider `arbeitnow` (2026-12-17) — free public API, DE/EU + remote, optional visa filter; ≤3 pages/run" }
   - { name: EURAXESS,          domain: euraxess.ec.europa.eu, postings: 562, access: web, status: candidate, priority: P3, notes: "EU research positions" }
   - { name: SwissDevJobs,      domain: swissdevjobs.ch,    postings: 435, access: web, status: candidate, priority: P3, notes: "tech, salary-transparent" }
 
@@ -89,41 +102,78 @@ countries:
     - { name: Hireline,     domain: hireline.io,      access: channel, status: wired, notes: "remoto-co filter" }
     - { name: GetOnBoard,   domain: getonbrd.com,     access: channel, status: wired, notes: "tech LATAM" }
     - { name: elempleo,     domain: elempleo.com,     access: channel, status: wired, notes: "scan.mjs provider `elempleo` — ROLE-AGNOSTIC: walks the whole public listing of the user's modality/city (/co/ofertas-empleo[/<city>]/modalidad-<m>/<page>, newest first) until a card is >7 days; no login (applying needs the user's account → apply: manual); its search API is 401 → not used. Live 2026-12-15: remote = 120 read / 107 ≤7 d in 6 pages. Enable in portals.yml when the user's country is CO" }
-    - { name: Magneto,      domain: magneto365.com,   access: session, status: candidate, priority: P3 }
+    - { name: Magneto,      domain: magneto365.com,   traffic: 2, access: session, status: wired, notes: "Similarweb CO #2 (Nov 2026). MAPPED 2026-12-18: own engine `node engines/magneto-jobs.mjs` (path search /co/trabajos/buscar/<slug> — robots.txt forbids ?q= — + the JSON its own app fetches; page numbers = ?paginator[page]=N, allowed); map only; in the hunt via config extraBoards [magneto]" }
   MX:
     - { name: Computrabajo, domain: mx.computrabajo.com, postings: 114500, access: channel, status: wired, notes: "country #1 by postings" }
     - { name: Hireline,     domain: hireline.io,      access: channel, status: wired }
-    - { name: OCC Mundial,  domain: occ.com.mx,       postings: 25200, access: session, status: candidate, priority: P2 }
+    - { name: OCC Mundial,  domain: occ.com.mx,       postings: 25200, access: session, status: candidate, priority: P2, notes: "BETA connection 2026-12-17: Conexiones login + `board-sweep --site occ` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: Bumeran MX,   domain: bumeran.com.mx,   access: session, status: candidate, priority: P3 }
   AR:
     - { name: Computrabajo, domain: ar.computrabajo.com, access: channel, status: wired }
     - { name: GetOnBoard,   domain: getonbrd.com,     access: channel, status: wired }
-    - { name: Bumeran,      domain: bumeran.com.ar,   access: session, status: candidate, priority: P2, notes: "market leader (Jobint group — same engine also serves ZonaJobs, Laborum, Konzerta, Multitrabajos)" }
-    - { name: ZonaJobs,     domain: zonajobs.com.ar,  access: session, status: candidate, priority: P3 }
+    - { name: Bumeran,      domain: bumeran.com.ar,   access: session, status: candidate, priority: P2, notes: "market leader (Jobint group — same engine also serves ZonaJobs, Laborum, Konzerta, Multitrabajos) — BETA connection 2026-12-17: Conexiones login + `board-sweep --site bumeran` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+    - { name: ZonaJobs,     domain: zonajobs.com.ar,  traffic: 5, access: session, status: candidate, priority: P2, notes: "Similarweb AR #5 (Nov 2026), Jobint engine — BETA connection 2026-12-18: Conexiones login + `board-sweep --site zonajobs` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
   CL:
     - { name: Computrabajo, domain: cl.computrabajo.com, access: channel, status: wired, notes: "CL 14% of its postings" }
     - { name: GetOnBoard,   domain: getonbrd.com,     access: channel, status: wired, notes: "born in Chile — tech" }
-    - { name: Chiletrabajos, domain: chiletrabajos.cl, postings: 16500, access: session, status: candidate, priority: P2 }
-    - { name: Laborum,      domain: laborum.cl,       access: session, status: candidate, priority: P3, notes: "Jobint engine" }
-    - { name: Trabajando,   domain: trabajando.com,   access: session, status: candidate, priority: P3 }
+    - { name: Chiletrabajos, domain: chiletrabajos.cl, traffic: 2, postings: 16500, access: session, status: candidate, priority: P2, notes: "Similarweb CL #2 (Nov 2026) — BETA connection 2026-12-18: Conexiones login + `board-sweep --site chiletrabajos` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+    - { name: Laborum,      domain: laborum.cl,       access: session, status: candidate, priority: P3, notes: "Jobint engine — BETA connection 2026-12-17: Conexiones login + `board-sweep --site laborum` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+    - { name: Trabajando,   domain: trabajando.cl,    traffic: 3, access: session, status: candidate, priority: P2, notes: "Similarweb CL #3 (Nov 2026) — BETA connection 2026-12-18: Conexiones login + `board-sweep --site trabajando` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
   PE:
     - { name: Computrabajo, domain: pe.computrabajo.com, access: channel, status: wired, notes: "PE 28% of its postings — #1" }
     - { name: Bumeran PE,   domain: bumeran.com.pe,   access: session, status: candidate, priority: P3, notes: "Jobint engine" }
   EC:
     - { name: Computrabajo, domain: ec.computrabajo.com, access: channel, status: wired }
-    - { name: Multitrabajos, domain: multitrabajos.com, access: session, status: candidate, priority: P3, notes: "Jobint engine" }
+    - { name: Multitrabajos, domain: multitrabajos.com, traffic: 2, access: session, status: candidate, priority: P2, notes: "Similarweb EC #2 (Nov 2026), Jobint engine — BETA connection 2026-12-18: Conexiones login + `board-sweep --site multitrabajos` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
   BR:
     - { name: Indeed BR,    domain: br.indeed.com,    access: channel, status: wired }
-    - { name: Catho,        domain: catho.com.br,     postings: 96000, access: session, status: candidate, priority: P1, notes: "country #1 by postings" }
-    - { name: InfoJobs BR,  domain: infojobs.com.br,  traffic: 37, postings: 7700, access: session, status: candidate, priority: P2 }
+    - { name: Catho,        domain: catho.com.br,     postings: 96000, access: session, status: candidate, priority: P1, notes: "country #1 by postings — BETA connection 2026-12-17: Conexiones login + `board-sweep --site catho` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+    - { name: InfoJobs Brasil, domain: infojobs.com.br, traffic: 37, postings: 7700, access: session, status: candidate, priority: P2, notes: "Similarweb BR #2 (Nov 2026); plain HTTP answers 403 → session only — BETA connection 2026-12-18: Conexiones login + `board-sweep --site infojobsbr` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: Gupy,         domain: gupy.io,          access: ats, status: candidate, priority: P2, notes: "see ats" }
     - { name: Vagas,        domain: vagas.com.br,     access: session, status: candidate, priority: P3 }
+  VE:
+    - { name: Computrabajo, domain: ve.computrabajo.com, traffic: 1, access: channel, status: wired, notes: "Similarweb VE #1 (Nov 2026)" }
+  UY:
+    - { name: Computrabajo, domain: uy.computrabajo.com, traffic: 1, access: channel, status: wired, notes: "Similarweb UY #1 (Nov 2026)" }
+    - { name: BuscoJobs,    domain: buscojobs.com.uy, access: session, status: candidate, priority: P3, notes: "named UY leader by yclas 2026 (no traffic figure)" }
+  BO:
+    - { name: Computrabajo, domain: bo.computrabajo.com, access: channel, status: wired }
+    - { name: Trabajopolis, domain: trabajopolis.bo,  access: session, status: candidate, priority: P3, notes: "named BO leader by yclas 2026 (no traffic figure)" }
+  PY:
+    - { name: Computrabajo, domain: py.computrabajo.com, access: channel, status: wired, notes: "named PY leader by yclas 2026" }
+  # ---------- Central America & Caribbean (2026-12-18) ----------
+  GT:
+    - { name: Computrabajo, domain: gt.computrabajo.com, traffic: 1, access: channel, status: wired, notes: "Similarweb GT #1 (Nov 2026)" }
+    - { name: Tecoloco,     domain: tecoloco.com.gt,  access: session, status: candidate, priority: P2, notes: "regional CA board (one search for CR/GT/SV/HN/NI/DO) — BETA connection 2026-12-18: Conexiones login + `board-sweep --site tecoloco` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+  PA:
+    - { name: Computrabajo, domain: pa.computrabajo.com, traffic: 1, access: channel, status: wired, notes: "Similarweb PA #1 (Nov 2026)" }
+    - { name: Konzerta,     domain: konzerta.com,     traffic: 2, access: session, status: candidate, priority: P2, notes: "Similarweb PA #2 (Nov 2026), Jobint engine — BETA connection 2026-12-18: Conexiones login + `board-sweep --site konzerta` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
+  CR:
+    - { name: Indeed CR,    domain: cr.indeed.com,    traffic: 2, access: channel, status: wired, notes: "Similarweb CR #2 (Nov 2026)" }
+    - { name: elempleo CR,  domain: elempleo.com,     traffic: 4, access: channel, status: candidate, priority: P2, notes: "Similarweb CR #4; scan provider `elempleo` walks /co only today → add the /cr listing (verify)" }
+    - { name: Computrabajo, domain: cr.computrabajo.com, traffic: 5, access: channel, status: wired }
+    - { name: Tecoloco,     domain: tecoloco.co.cr,   access: session, status: candidate, priority: P2, notes: "see GT — same connection" }
+  SV:
+    - { name: Tecoloco,     domain: tecoloco.com.sv,  access: session, status: candidate, priority: P2, notes: "regional leader (own claim: 1.5 M CVs, since 2001) — see GT, same connection" }
+    - { name: Computrabajo, domain: sv.computrabajo.com, access: channel, status: wired }
+  HN:
+    - { name: Tecoloco,     domain: tecoloco.com.hn,  access: session, status: candidate, priority: P2, notes: "see GT — same connection" }
+    - { name: Computrabajo, domain: hn.computrabajo.com, access: channel, status: wired }
+  NI:
+    - { name: Tecoloco,     domain: tecoloco.com.ni,  access: session, status: candidate, priority: P2, notes: "see GT — same connection" }
+    - { name: Computrabajo, domain: ni.computrabajo.com, access: channel, status: wired }
+  DO:
+    - { name: Computrabajo, domain: do.computrabajo.com, access: channel, status: wired }
+    - { name: Tecoloco,     domain: tecoloco.com.do,  access: session, status: candidate, priority: P2, notes: "see GT — same connection (no job board in Similarweb's DO top-5; aldaba.com listed there is NOT a job board)" }
+  PR:
+    - { name: Indeed,       domain: indeed.com,       access: channel, status: wired, notes: "US site covers PR" }
+    - { name: Clasificados Online, domain: clasificadosonline.com, access: web, status: candidate, priority: P3, notes: "general classifieds with a jobs section (yclas 2026: PR jobs leader)" }
   # ---------- North America ----------
   US:
     - { name: Indeed,       domain: indeed.com,       traffic: 1, access: channel, status: wired }
     - { name: Dice,         domain: dice.com,         postings: 91100, access: channel, status: wired, notes: "tech; in-platform apply" }
     - { name: DEJobs (DirectEmployers .jobs), domain: dejobs.org, postings: 315300, access: web, status: candidate, priority: P1, route: "links to employer sites → Web channel; check the National Labor Exchange feed terms" }
-    - { name: ZipRecruiter, domain: ziprecruiter.com, traffic: 13, access: session, status: candidate, priority: P1 }
+    - { name: ZipRecruiter, domain: ziprecruiter.com, traffic: 13, access: session, status: candidate, priority: P1, notes: "BETA connection 2026-12-17: Conexiones login + `board-sweep --site ziprecruiter` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: WayUp,        domain: wayup.com,        postings: 98300, access: session, status: candidate, priority: P2, notes: "internships / early career" }
     - { name: Built In,     domain: builtin.com,      postings: 40700, access: web, status: candidate, priority: P2 }
     - { name: governmentjobs.com, domain: governmentjobs.com, traffic: 47, access: web, status: candidate, priority: P2, notes: "state/local government (NEOGOV)" }
@@ -137,17 +187,17 @@ countries:
   # ---------- Europe ----------
   ES:
     - { name: Indeed ES,    domain: es.indeed.com,    access: channel, status: wired }
-    - { name: InfoJobs,     domain: infojobs.net,     traffic: 50, access: session, status: candidate, priority: P2, notes: "market leader (Redarbor — same group as Computrabajo)" }
+    - { name: InfoJobs,     domain: infojobs.net,     traffic: 50, access: session, status: candidate, priority: P2, notes: "market leader (Redarbor — same group as Computrabajo) — BETA connection 2026-12-17: Conexiones login + `board-sweep --site infojobs` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: TecnoEmpleo,  domain: tecnoempleo.com,  postings: 820, access: session, status: candidate, priority: P3, notes: "tech" }
   FR:
     - { name: Indeed FR,    domain: fr.indeed.com,    access: channel, status: wired }
     - { name: HelloWork,    domain: hellowork.com,    traffic: 36, postings: 480200, access: session, status: candidate, priority: P1, notes: "France #1 by postings" }
     - { name: France Travail, domain: francetravail.fr, traffic: 9, access: api-key, status: candidate, priority: P1, notes: "public employment service; official API with registration" }
-    - { name: Welcome to the Jungle, domain: welcometothejungle.com, access: session, status: candidate, priority: P2 }
+    - { name: Welcome to the Jungle, domain: welcometothejungle.com, access: session, status: candidate, priority: P2, notes: "BETA connection 2026-12-17: Conexiones login + `board-sweep --site wttj` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: FHF emploi,   domain: emploi.fhf.fr,    postings: 3500, access: web, status: candidate, priority: P3, notes: "public hospitals" }
   DE:
     - { name: Bundesagentur für Arbeit, domain: arbeitsagentur.de, traffic: 6, access: web, status: candidate, priority: P1, route: "no official job API (only a community-reverse-engineered key) → public pages / ask the agency for access" }
-    - { name: StepStone,    domain: stepstone.de,     postings: 118600, access: session, status: candidate, priority: P1, notes: "DACH leader" }
+    - { name: StepStone,    domain: stepstone.de,     postings: 118600, access: session, status: candidate, priority: P1, notes: "DACH leader — BETA connection 2026-12-17: Conexiones login + `board-sweep --site stepstone` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: meinestadt.de, domain: meinestadt.de,   postings: 50600, access: session, status: candidate, priority: P2 }
     - { name: Stellenanzeigen.de, domain: stellenanzeigen.de, postings: 12400, access: session, status: candidate, priority: P3 }
     - { name: JobNinja,     domain: jobninja.com,     postings: 9900, access: session, status: candidate, priority: P3 }
@@ -156,7 +206,7 @@ countries:
     - { name: INTERAMT,     domain: interamt.de,      access: web, status: candidate, priority: P3, notes: "public administration" }
   UK:
     - { name: Indeed UK,    domain: uk.indeed.com,    access: channel, status: wired }
-    - { name: Reed,         domain: reed.co.uk,       postings: 109700, access: api-key, status: candidate, priority: P1, notes: "official API, free key" }
+    - { name: Reed,         domain: reed.co.uk,       postings: 109700, access: api-key, status: wired, notes: "scan.mjs provider `reed` (2026-12-17) — official API; OPTIONAL: runs only with the user's own free key (docs/api-keys.md)" }
     - { name: Totaljobs,    domain: totaljobs.com,    postings: 8400, access: session, status: candidate, priority: P3 }
     - { name: jobs.ac.uk,   domain: jobs.ac.uk,       postings: 1500, access: web, status: candidate, priority: P3, notes: "academic / research" }
     - { name: Eteach,       domain: eteach.com,       postings: 1400, access: session, status: candidate, priority: P3, notes: "education" }
@@ -215,7 +265,7 @@ countries:
     - { name: Go Africa Online, domain: goafricaonline.com, postings: 221, access: web, status: candidate, priority: P3, notes: "francophone West Africa" }
   # ---------- Asia-Pacific ----------
   IN:
-    - { name: Naukri,       domain: naukri.com,       traffic: 10, postings: 35900, access: session, status: candidate, priority: P1, notes: "market leader by traffic" }
+    - { name: Naukri,       domain: naukri.com,       traffic: 10, postings: 35900, access: session, status: candidate, priority: P1, notes: "market leader by traffic — BETA connection 2026-12-17: Conexiones login + `board-sweep --site naukri` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
     - { name: Foundit,      domain: foundit.in,       postings: 265000, access: session, status: candidate, priority: P1, notes: "IN/SG/PH/AE/MY" }
     - { name: Apna,         domain: apna.co,          postings: 114700, access: session, status: candidate, priority: P1, notes: "frontline / blue-collar" }
     - { name: Shine,        domain: shine.com,        postings: 6700, access: session, status: candidate, priority: P3 }
@@ -225,7 +275,7 @@ countries:
     - { name: Bdjobs,       domain: bdjobs.com,       postings: 3600, access: session, status: candidate, priority: P3 }
   AU:
     - { name: Indeed AU,    domain: au.indeed.com,    access: channel, status: wired }
-    - { name: SEEK,         domain: seek.com.au,      traffic: 4, postings: 93900, access: session, status: candidate, priority: P1, notes: "also SG/ID/MY/HK/NZ" }
+    - { name: SEEK,         domain: seek.com.au,      traffic: 4, postings: 93900, access: session, status: candidate, priority: P1, notes: "also SG/ID/MY/HK/NZ — BETA connection 2026-12-17: Conexiones login + `board-sweep --site seek` (map only; runs only when listed in config extraBoards; skill source-more-boards)" }
   SG:
     - { name: JobStreet,    domain: jobstreet.com,    traffic: 21, access: session, status: candidate, priority: P2, notes: "SEA (SG/MY/PH/ID) — SEEK group" }
   ID:
@@ -255,6 +305,7 @@ countries:
 
 # ── 5. Ranked sites that are NOT job sources (kept so every ranked site is accounted for) ─────────────────────────────
 excluded:
+  - { domain: jobnewspost.com, why: "verified 2026-12-17: anonymous WordPress (domain 2025, template privacy policy, single admin author), unverifiable 'Verified' companies, on-site CV form, no employer links — scam / CV-harvesting signals (offer-reader drops it)" }
   - { domain: appcast.io,      traffic: 22, why: "programmatic job-ad network (click redirects), not a board — its ads land on the employers' ATS already covered" }
   - { domain: mercor.com,      traffic: 19, why: "talent marketplace / AI-training gigs for undisclosed clients — not an employer (source-web §4)" }
   - { domain: jobleads.com,    traffic: 29, why: "paid lead-gen aggregator (free-only policy) — revisit only if a free tier is confirmed" }

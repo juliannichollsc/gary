@@ -172,7 +172,7 @@ application|Upload resume)"'`. (`@eN [button …` patterns match NOTHING.)
    with the CV attached + every answer given.
 
 ## Other nodes (open-and-hand-off; the apply click is the user's)
-GetOnBoard `Postular`, XpertDirect `Pitch`, Tecla/VanHack (vetting gates) = one-click profile apply →
+GetOnBoard `Postular`, Tecla/VanHack (vetting gates) = one-click profile apply →
 agent-browser OPENS the offer for the user; it does not click the apply. Computrabajo =
 `engines/computrabajo-apply.mjs` (fully automatic, owner-authorized; external offers out of scope). Indeed Apply = `engines/indeed-apply.mjs` (fills to review, never sends). See `docs/career-ops-map.md §4` for each board's exact runbook.
 

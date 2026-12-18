@@ -54,7 +54,7 @@ deterministic fill.
 | Phase | Agent | Skill(s) | Engine(s) | Output |
 |---|---|---|---|---|
 | Orchestrate / resume campaign | `job-orchestrator` | `gary-job-search` | — | reads/updates `data/orchestrator-state.md` |
-| Source a board | (orchestrator dispatches) | `source-linkedin` · `source-gmail` · `source-getonbrd` · `source-himalayas` · legacy `*-offers` (indeed/computrabajo/tecla/vanhack/xpertdirect) · `website-analyzer` for a NEW site | `linkedin-scan.mjs` · `gmail-harvest.mjs` · `getonbrd-matches.mjs` · `himalayas-matches.mjs` · `scan-boards.mjs` · `scrape-matches.mjs` | raw offer URLs + JD |
+| Source a board | (orchestrator dispatches) | `source-linkedin` · `source-gmail` · `source-getonbrd` · `source-himalayas` · legacy `*-offers` (indeed/computrabajo/tecla/vanhack) · `website-analyzer` for a NEW site | `linkedin-scan.mjs` · `gmail-harvest.mjs` · `getonbrd-matches.mjs` · `himalayas-matches.mjs` · `scan-boards.mjs` · `scrape-matches.mjs` | raw offer URLs + JD |
 | Triage (hard-rule gate) | `job-triage` | `gary-job-search` | (WebFetch, no CDP) | survivors only (never writes files, never applies) |
 | Evaluate (A–G) + tailor CV | `job-evaluator` | `gary-job-search` + `chrome-autoapply` (drive rules) | `cv-builder.mjs` | report + `## Machine Summary` + tracker row + 0–5 score |
 | Fill to Submit | `job-apply-prep` | `chrome-autoapply` (engine) + `easyapply-autofill` (answers) | `apply-from-linkedin.mjs` · `easyapply-batch.mjs` · `apply-assist.mjs` · `apply-fields.mjs` | offer parked at Submit, CV attached, unknowns surfaced |
@@ -70,7 +70,7 @@ script reports something NEW (ask-on-untracked, §7).
 
 On *start / iniciar / buscar / aplicar / continuar*, do **not** auto-run. Ask (AskUserQuestion):
 1. **Which channel(s)?** one / several / all of: LinkedIn EasyApply · LinkedIn-via-Gmail · GetOnBoard ·
-   Himalayas · Computrabajo/Indeed · xpertdirect/tecla/vanhack · **all**.
+   Himalayas · Computrabajo/Indeed · tecla/vanhack · **all**.
 2. **Which execution method?** (A) orchestrator + N background agents (report token cost at the END —
    background doesn't surface live tokens) or (B) direct via the current agent (live in chat).
 
@@ -99,7 +99,7 @@ Every offer must pass ALL of it during triage (thresholds are DATA in `profile.y
   first. Applied within ~1 week and a different role surfaces → **warn the user**, don't auto-decide.
 - **Closed postings:** "No longer accepting applications"/expired → discard. **Authoritative check is
   the LOGGED-IN tab** — guest WebFetch can wrongly report OPEN.
-- **Already-applied signals:** GetOnBoard "Ver postulación", Xpert Direct "pitched", LinkedIn apply
+- **Already-applied signals:** GetOnBoard "Ver postulación", LinkedIn apply
   emails → skip.
 - **Cooldowns:** honor per-company cooldown in `profile.yml → job_search.cooldowns`.
 
@@ -127,7 +127,7 @@ exact steps; this section is the cross-board index.**
 | Dice / Hireline / Glassdoor | `source-boards` (`engines/board-sweep.mjs`) | `source-boards` skill |
 | Dover | `source-boards` (`engines/dover-jobs.mjs`, map only) | `source-boards` skill |
 | Web — company career pages | `source-web` (in-session LM search, no bots, map only) | `source-web` skill |
-| Tecla / VanHack / XpertDirect | `tecla-offers` · `vanhack-offers` · `xpertdirect-offers` | §4.7 |
+| Tecla / VanHack | `tecla-offers` · `vanhack-offers` | §4.7 |
 | A new board | `website-analyzer` | §4.8 |
 
 Recurring screening-field answers: `data/easyapply-questions.md`. Company dedup: `data/applications.md`
@@ -135,7 +135,7 @@ Recurring screening-field answers: `data/easyapply-questions.md`. Company dedup:
 
 ### Concurrency model (critical)
 - **CDP channels run SERIAL** on the one debug Chrome: LinkedIn EasyApply, GetOnBoard, Himalayas, session boards (`board-sweep.mjs`),
-  xpertdirect, tecla, vanhack, Computrabajo apply. One tab at a time — **3 LinkedIn tabs → 429**.
+  tecla, vanhack, Computrabajo apply. One tab at a time — **3 LinkedIn tabs → 429**.
 - **WebFetch/API channels PARALLELIZE** across SOURCES: Gmail-LinkedIn triage, GetOnBoard public API, Himalayas
   WebFetch, Indeed, Computrabajo sourcing. Real parallelism is **across sources**, never multiple tabs, bots or
   in-flight requests on the same site.
@@ -271,10 +271,10 @@ Recurring screening-field answers: `data/easyapply-questions.md`. Company dedup:
   and no retry the same day (`output/indeed-block.json`). Selector map + honeypot traps: `indeed-offers`.
 - **External ("Postularse en el sitio de la empresa") = MANUAL** → never auto-applied or followed, but KEPT for the user (`MANUAL_EXTERNAL` → `output/indeed-manual.json` → offers map `apply: manual`).
 
-### 4.7 Vetting-gated marketplaces — tecla · vanhack · xpertdirect (open-and-hand-off, 0% auto-fill)
+### 4.7 Vetting-gated marketplaces — tecla · vanhack (open-and-hand-off, 0% auto-fill)
 Common shape: managed talent marketplaces where the candidate is **selected into a shortlist** via
 AI-match + human recruiter screens; apply is a single **profile-backed action**, not a fillable form.
-Consequences (identical for all three):
+Consequences (identical for both):
 - **Auto-fill = NONE.** No per-role ATS fields. The engine's "fill to Submit" doesn't apply.
 - **Apply = one profile-based click = the user's click** (hard rule 6). Open + hand off.
 - **A one-time profile/setup is a hard prerequisite** — surface it once; the node yields nothing until
@@ -292,11 +292,8 @@ Board-specifics:
   to ANY job — unavoidable, the user's. Relocation roles are eligible **only if the posting sponsors a
   visa** (confirm per-posting; flag explicitly — it means leaving the country). Remote-only roles use
   the normal eligibility rule.
-- **XpertDirect** (`xpertdirect.io`, no-CV "Profile Card"): Cognito-Bearer, no anonymous API. Surfaces
-  (logged-in CDP): `/xpert/opportunities`, `/xpert/matches`, `/xpert/invites`, Boolean `/xpert/search`
-  (`POST booleansearch/projx`). **Apply = one-click "Pitch"** (`POST xpert/pitch`) off the Profile
-  Card — no fields, no CV upload. **A "pitched" offer = already applied → skip.** Company identity is
-  hidden pre-Pitch → dedup on visible signal (title/skills/country), reconcile once identity surfaces.
+- **XpertDirect** — RETIRED 2026-12-18 (owner): no browsable offers; you register and matches arrive by e-mail (those
+  alerts still reach the Gmail channel). Nothing to map → removed from Conexiones and its skill deleted.
 
 ### 4.8 A NEW board
 Run `website-analyzer` (engine `engines/inspect-session-site.mjs`) to classify access + apply

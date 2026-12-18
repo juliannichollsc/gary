@@ -18,7 +18,7 @@ import yaml from 'js-yaml';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Neighbours whose boards often list roles open to the whole region (only used for REMOTE users).
 export const REGION = {
-  LATAM: ['CO', 'MX', 'AR', 'CL', 'PE', 'EC', 'BR'],
+  LATAM: ['CO', 'MX', 'AR', 'CL', 'PE', 'EC', 'BR', 'VE', 'UY', 'BO', 'PY', 'GT', 'PA', 'CR', 'SV', 'HN', 'NI', 'DO', 'PR'],
   EU: ['ES', 'FR', 'DE', 'PT', 'IT', 'NL', 'PL', 'AT', 'CH'],
   NA: ['US', 'CA'],
   APAC: ['IN', 'AU', 'SG', 'JP', 'KR'],

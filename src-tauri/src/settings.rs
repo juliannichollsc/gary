@@ -90,7 +90,11 @@ pub fn has_api_key(cli: String) -> Result<bool, String> {
 // UI. File = <config dir>/gary/source-keys.json (Unix 0600), outside the project (never committed), read directly by
 // engines/providers/_source-keys.mjs (never exported to the chat terminal's env) and denied to the runtime CLI in
 // .claude/settings.json. The LLM CLI key stays in the keychain.
-const SOURCE_KEY_IDS: &[&str] = &["jooble"];
+// Jooble keys are per country site (2026-12-17): `jooble` = jooble.org, `jooble_<cc>` = <cc>.jooble.org (same list as
+// engines/providers/_source-keys.mjs JOOBLE_COUNTRIES). Reed = UK, the user's own free key.
+const SOURCE_KEY_IDS: &[&str] = &["jooble", "jooble_co", "jooble_mx", "jooble_ar", "jooble_cl", "jooble_pe", "jooble_ec", "jooble_ve",
+    "jooble_uy", "jooble_pa", "jooble_cr", "jooble_br", "jooble_es", "jooble_uk", "jooble_ca", "jooble_de", "jooble_fr", "jooble_nl",
+    "jooble_it", "jooble_ie", "jooble_pt", "jooble_au", "jooble_in", "reed"];
 
 pub fn source_keys_path() -> PathBuf {
     if let Ok(p) = std::env::var("GARY_SOURCE_KEYS_FILE") { return PathBuf::from(p); }
@@ -229,6 +233,18 @@ fn resolve_browser_exe(browser: &str) -> Option<PathBuf> {
             _ => vec![],
         };
         cands.into_iter().flatten().find(|p| p.exists())
+    } else if cfg!(target_os = "macos") {
+        // macOS: los navegadores son bundles .app (no están en el PATH) — /Applications o ~/Applications.
+        let rel = match browser {
+            "chrome" => "Google Chrome.app/Contents/MacOS/Google Chrome",
+            "edge" => "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "brave" => "Brave Browser.app/Contents/MacOS/Brave Browser",
+            "chromium" => "Chromium.app/Contents/MacOS/Chromium",
+            _ => return None,
+        };
+        let home = std::env::var("HOME").ok().map(|h| Path::new(&h).join("Applications"));
+        [Some(PathBuf::from("/Applications")), home].into_iter().flatten()
+            .map(|d| d.join(rel)).find(|p| p.is_file())
     } else {
         let names: &[&str] = match browser {
             "chrome" => &["google-chrome", "google-chrome-stable"],

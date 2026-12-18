@@ -1,6 +1,6 @@
 ---
 name: computrabajo-offers
-description: Computrabajo Colombia (co.computrabajo.com) as a source node in GARY's application network — source/filter offers anonymously via WebFetch (no CDP), then APPLY FULLY AUTOMATICALLY with engines/computrabajo-apply.mjs (gate on the user's role map + minimum salary + modality, answer the employer questionnaire, send) — only offers applied to ON computrabajo.com. The user's preferences must be ASKED, never assumed. Use when sourcing or applying to Computrabajo offers.
+description: Computrabajo Colombia (co.computrabajo.com) as a source node in GARY's application network — source/filter offers (Gmail alerts → offer-reader reads Computrabajo WITH the user's session since 2026-12-17 — logged-out detail pages hit a login wall), then APPLY FULLY AUTOMATICALLY with engines/computrabajo-apply.mjs (gate on the user's role map + minimum salary + modality, answer the employer questionnaire, send) — only offers applied to ON computrabajo.com. The user's preferences must be ASKED, never assumed. Use when sourcing or applying to Computrabajo offers.
 metadata:
   author: Julián Nicholls (@jnichollsc)
 ---
@@ -100,11 +100,30 @@ the engine walks the cards. **Never apply from the standalone offer page**: its 
 | listing card | `<article>` + `a[href*="/ofertas-de-trabajo/"]` ending in the 32-hex offer id | title vs `--roles` (no click if it fails) |
 | detail panel | click card → `[data-offers-grid-detail-container]`: header (company · city · modality) + summary ("A convenir" or `$ X (Mensual)`) before "Descripción de la oferta" | gate: salary ≥ min (COP/month), modality (Presencial · Remoto · Presencial y remoto = hybrid), city |
 | Aplicar | `[data-apply-ac][offer-detail-not-applied]` → `POST candidato…/candidate/apply/?oi=` | JSON `result:"OfferHasKQ"` ⇒ questionnaire; other success ⇒ **APPLIED**; non-computrabajo redirect/tab ⇒ SKIP_EXTERNAL |
-| questionnaire | `[form-apply-kq] [div-kq]`: `<label>` + textarea `KillerQuestions[N].OpenQuestion` or radios `…ClosedQuestion` | salary/modality from flags; rest `answerFor()`; unknown ⇒ NEEDS_ANSWERS + "Volver al detalle" (not sent) |
+| questionnaire | `[form-apply-kq] [div-kq]`: `<label>` + textarea `KillerQuestions[N].OpenQuestion` or radios `…ClosedQuestion` | salary/modality from flags; rest `--answers` / `answerFor()`; unknown or not accepted ⇒ PAUSE on the step (see below) — was NEEDS_ANSWERS + "Volver al detalle" (not sent) |
 | send | `a[data-apply-ac-kq]` "Enviar mi HdV" → `POST candidato…/candidate/kq/apply` | **APPLIED** |
 | already applied | "Volver a aplicar" instead of Aplicar | ALREADY_APPLIED |
 
-Statuses: `APPLIED` · `NEEDS_ANSWERS` (record → resolve from the RAG, `learn()`, re-run) · `SKIP_ROLE` ·
+### Unknown question → PAUSE, ASK, RESUME (MANDATORY, owner order 2026-12-16)
+Incident: "¿Tienes experiencia en desarrollo de inteligencia artificial?" — the conversational step ignored the typed
+"Sí" 3× and the LM handed the send to the user. Now (`engines/computrabajo-kq.mjs`):
+1. Conversational step: the answer is typed into `#inputText` + Enter; if the step's hidden `[data-kq-answer-hidden]`
+   stays empty, the engine clicks the VISIBLE OPTION of that step matching the answer (exact → Sí/No polarity → prefix).
+2. Still empty, or no answer at all → the run PAUSES on that step: tab kept open, `output/computrabajo-pending.json`
+   (offer, step, each question with `why` UNKNOWN · TYPE_MISMATCH · STEP_NOT_ACCEPTED, the answer tried and the options
+   seen), line `⏸ COMPUTRABAJO-NEEDS-ANSWERS`, clean exit. A normal run refuses to start while a pause is pending.
+3. **The LM reacts at once:** answer from the RAG; what the RAG lacks → ASK the user (one short question, show the
+   options if any), **persist the durable answer to the NotebookLM RAG** (so the next similar question is answered
+   without asking — "Sí" to AI experience, academic level, YOE per stack…), write `output/computrabajo-answers.json`
+   (`[{ "re": "<regex over the question>", "value": "<answer — for an option step, the exact option text>" }]`), then
+   `node engines/computrabajo-apply.mjs --resume --answers output/computrabajo-answers.json <same preference flags>` →
+   it re-attaches to the SAME tab, finishes the questionnaire and sends ("Enviar mi HdV"), `RESULT {status}`; the
+   answers file is deleted after a finished resume. If the user sent it by hand: delete the pending file, mark `[x]`.
+4. Every later run builds `--answers` from the RAG first (all the answers learned so far), so known questions never pause.
+Offline regression: `node engines/computrabajo-kq.test.mjs` (open step, Sí/No step that ignores typing, unknown → pause
+with the step's options, resume from the paused step, legacy radios).
+
+Statuses: `APPLIED` · `NEEDS_ANSWERS` (paused → ask → `--resume`) · `SKIP_ROLE` ·
 `SKIP_SALARY` · `SKIP_MODALITY` · `SKIP_EXTERNAL` · `ALREADY_APPLIED` · `CLOSED` · `BLOCK` · `ERROR`.
 
 ### MANDATORY PACING (same model as LinkedIn `source-linkedin §1`, JITTERED)

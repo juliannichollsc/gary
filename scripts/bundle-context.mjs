@@ -18,9 +18,9 @@ const SKILLS = [
   'gary-job-search', 'jnichollsc-job-search',
   'source-gmail', 'source-linkedin', 'source-getonbrd', 'source-himalayas',
   'getonbrd-offers', 'computrabajo-offers', 'indeed-offers',
-  'tecla-offers', 'vanhack-offers', 'xpertdirect-offers',
+  'tecla-offers', 'vanhack-offers',
   'chrome-autoapply', 'easyapply-autofill', 'website-analyzer',
-  'source-boards', 'source-web', 'connections', 'apply-kit', 'interview-prep',
+  'source-boards', 'source-more-boards', 'source-web', 'connections', 'apply-kit', 'interview-prep',
 ];
 
 // Dirs to skip anywhere in a recursive copy (PII / runtime caches). Se comparan por SEGMENTO de ruta,
