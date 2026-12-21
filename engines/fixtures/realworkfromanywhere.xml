@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OFFLINE FIXTURE (neutral sample) of https://www.realworkfromanywhere.com/rss.xml for engines/board-providers.test.mjs -->
+<rss version="2.0"><channel><title>Remote Jobs - Real Work From Anywhere</title>
+<item><title><![CDATA[Senior Backend Engineer at Acme Labs]]></title><description><![CDATA[<p>Fully remote, no geographical restrictions.</p>]]></description>
+<link>https://www.realworkfromanywhere.com/jobs/senior-backend-engineer-acme-labs-1001</link><pubDate>Wed, 16 Dec 2026 20:06:33 GMT</pubDate><author><![CDATA[Acme Labs]]></author></item>
+<item><title><![CDATA[Data Analyst (Remote) at Beta &amp; Co]]></title>
+<link>https://www.realworkfromanywhere.com/jobs/data-analyst-remote-beta-co-1002</link><pubDate>Tue, 24 Nov 2026 15:28:47 GMT</pubDate></item>
+<item><title><![CDATA[Phishing at Evil]]></title><link>https://evil.example/jobs/1</link><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate></item>
+</channel></rss>

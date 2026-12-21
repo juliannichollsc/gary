@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Offline fixture for the generic link-board extractor (engines/board-sweep.mjs MORE-BOARDS block) —
+     used by engines/more-boards.test.mjs via page.setContent() (no navigation). Fictional board + companies. -->
+<html><head><base href="https://board.example/"><title>Results</title></head>
+<body>
+  <header><a href="/jobs?q=developer&page=2">Next page</a> <a href="/companies/acme">Acme profile</a></header>
+  <section class="featured">
+    <!-- duplicate of card 1 (same URL) → mapped once -->
+    <a href="/jobs/1001-senior-backend-developer?utm_source=feed">Senior Backend Developer</a>
+  </section>
+  <ul>
+    <li class="card">
+      <h3><a href="/jobs/1001-senior-backend-developer">Senior Backend Developer</a></h3>
+      <div>Acme Corp</div>
+      <div>Remote</div>
+      <div>3 days ago</div>
+      <div>$5,000 / month</div>
+      <a href="/jobs/1001-senior-backend-developer">View job</a>
+    </li>
+    <li class="card">
+      <a href="https://board.example/jobs/1002-data-engineer?ref=list">
+        <h2>Data Engineer</h2>
+        <span>Beta Labs</span>
+        <span>Springfield, Northland</span>
+        <span>hace 2 días</span>
+      </a>
+    </li>
+    <li class="card">
+      <h4>QA Analyst</h4>
+      <p>Gamma Soft</p>
+      <p>Hybrid</p>
+      <p>Today</p>
+      <a href="/jobs/1003-qa-analyst">Ver oferta</a>
+    </li>
+    <!-- decoys: hidden / aria-hidden / transparent copies → never mapped -->
+    <li class="card" style="display:none"><a href="/jobs/1999-senior-backend-developer">Senior Backend Developer</a></li>
+    <li class="card" aria-hidden="true"><a href="/jobs/1998-senior-backend-developer">Senior Backend Developer</a></li>
+    <li class="card"><a href="/jobs/1997-senior-backend-developer" style="opacity:0">Senior Backend Developer</a></li>
+  </ul>
+</body></html>

@@ -39,6 +39,7 @@ build-agents/
 !.claude/skills/source-linkedin
 !.claude/skills/source-getonbrd
 !.claude/skills/source-himalayas
+!.claude/skills/source-more-boards
 !.claude/skills/source-web
 !.claude/skills/source-boards
 !.claude/skills/connections
@@ -47,10 +48,11 @@ build-agents/
 !.claude/skills/indeed-offers
 !.claude/skills/tecla-offers
 !.claude/skills/vanhack-offers
-!.claude/skills/xpertdirect-offers
 !.claude/skills/chrome-autoapply
 !.claude/skills/easyapply-autofill
 !.claude/skills/website-analyzer
+!.claude/skills/apply-kit
+!.claude/skills/interview-prep
 # Excepción: de terceros (MIT) pero REQUISITO de runtime — src-tauri/src/ingest.rs lo ejecuta por ruta
 # y scripts/bundle-context.mjs lo mete en el instalador. Sin él la ingesta a NotebookLM no arranca.
 !.claude/skills/notebooklm-ai-plugin
@@ -93,6 +95,8 @@ output/ats-session/
 engines/gmail-harvest/
 # Per-offer evaluation reports + the tracker-additions queue: written by verify-pipeline.mjs /
 # reserve-report-num.mjs / merge-tracker.mjs at the PROJECT ROOT. Real candidate data → never commit.
+# Also the weekly hunt AUDIT reports (engines/hunt-report.mjs → reports/hunt-YYYY-Www.md) — local only;
+# scripts/check-no-pii.mjs fails if anything under reports/ is ever tracked.
 reports/
 batch/
 data/offers-master.md
@@ -127,3 +131,6 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# ad-hoc probe harnesses (local only, never shipped)
+engines/.tmp*

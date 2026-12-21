@@ -27,6 +27,10 @@ fn copy_dir_all(src: &Path, dst: &Path, overwrite: bool) -> std::io::Result<()> 
     Ok(())
 }
 
+// Product files outside the product dirs that carry NO user edits (agnostic scope map) → refreshed like them.
+// Without this an update kept a stale copy (copy_dir_all(.., false) never overwrites) and dev never had one.
+const PRODUCT_FILES: [&str; 1] = ["config/job-sources.yml"];
+
 // Product dirs that carry NO user edits → safe to refresh wholesale on version bump.
 // `node_modules` = las deps de runtime de los engines (playwright), staged por bundle-context.mjs.
 const PRODUCT_DIRS: [&str; 5] = [".claude", "docs", "engines", "templates", "node_modules"];
@@ -67,6 +71,9 @@ fn sync_dev_workspace(repo: &Path, ws: &Path) {
     }
     for d in ["data", "config"] {
         let _ = copy_examples(&repo.join(d), &ws.join(d));
+    }
+    for f in PRODUCT_FILES {
+        let _ = std::fs::copy(repo.join(f), ws.join(f));
     }
 }
 
@@ -109,6 +116,13 @@ pub fn bootstrap(app: &tauri::App) {
             if s.exists() {
                 let _ = std::fs::remove_dir_all(&t);
                 let _ = copy_dir_all(&s, &t, true);
+            }
+        }
+        for f in PRODUCT_FILES {
+            let (s, t) = (ctx.join(f), ws.join(f));
+            if s.exists() {
+                if let Some(dir) = t.parent() { let _ = std::fs::create_dir_all(dir); }
+                let _ = std::fs::copy(&s, &t);
             }
         }
         // Add any newly-shipped files without overwriting existing (user-owned) ones.

@@ -18,9 +18,9 @@ const SKILLS = [
   'gary-job-search', 'jnichollsc-job-search',
   'source-gmail', 'source-linkedin', 'source-getonbrd', 'source-himalayas',
   'getonbrd-offers', 'computrabajo-offers', 'indeed-offers',
-  'tecla-offers', 'vanhack-offers', 'xpertdirect-offers',
+  'tecla-offers', 'vanhack-offers',
   'chrome-autoapply', 'easyapply-autofill', 'website-analyzer',
-  'source-boards', 'source-web', 'connections',
+  'source-boards', 'source-more-boards', 'source-web', 'connections', 'apply-kit', 'interview-prep',
 ];
 
 // Dirs to skip anywhere in a recursive copy (PII / runtime caches). Se comparan por SEGMENTO de ruta,
@@ -57,6 +57,7 @@ mkdirSync(out, { recursive: true });
 copyDir('.claude/agents');
 copyDir('.claude/commands');
 copyFile('.claude/skills/SKILLS.md');
+copyFile('.claude/settings.json');   // runtime CLI permission floor (deny secrets / sudo / push) — audit 2026-12-09
 for (const s of SKILLS) copyDir(`.claude/skills/${s}`);
 
 // El plugin de NotebookLM (RAG del candidato). Vive gitignorado en `.claude/skills/` como skill
@@ -75,9 +76,11 @@ copyDir('templates');
 copyFile('config/apply-fieldmap.json');       // template ({{PLACEHOLDER}})
 copyFile('config/profile.yml');               // template ({{PLACEHOLDER}})
 copyFile('config/easyapply-filter.json.example');
+copyFile('config/job-sources.yml');           // scope map: where the live offers are, by country (agnostic)
 for (const f of ['offers-master', 'metrics', 'orchestrator-state'])
   copyFile(`data/${f}.md.example`);
 copyFile('data/cv/base/gary-context.md.example');
+copyFile('data/cv/base/cv-data.json.example');  // base CV as data (apply-kit) — template only, real data stays local
 for (const f of ['applications.md', 'filters.md', 'easyapply-questions.md', 'linkedin-playbook.md'])
   copyFile(`data/${f}`);
 

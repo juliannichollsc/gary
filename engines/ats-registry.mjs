@@ -35,7 +35,9 @@ const BOARD_URL = {
 const H = 3600e3, DAY = 24 * H;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,60}$/i;
 // A posting counts as remote when its location says so (same vocabulary the region-lock gate reads later).
-export const REMOTE_RE = /remote|anywhere|worldwide|global|distributed|work from home|wfh|latam|latin america|americas/i;
+// Region words (LATAM, Americas, EU…) are NOT generic remote — whether a region is open is the USER's data (their
+// places, applied later by the region-lock gate), so they don't count here (audit 2026-12-09: no built-in region).
+export const REMOTE_RE = /remote|remoto|teletrabajo|anywhere|worldwide|global|distributed|work from home|wfh|home office/i;
 
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
 

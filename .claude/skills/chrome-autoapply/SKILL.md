@@ -153,8 +153,8 @@ application|Upload resume)"'`. (`@eN [button …` patterns match NOTHING.)
 4. **Resume step:** existing CVs appear as `button "PDF {english-cv}.pdf …" [ref]` and `button "PDF
    {spanish-cv}.pdf …" [ref]`, each with a nested `radio [checked=…]`. **Pick by the JD's language** —
    the English CV for English roles, the Spanish CV for Spanish roles. (Or upload a tailored CV:
-   `button "Upload resume"` → `upload @e<ref> <path>`; tailor via `node engines/cv-builder.mjs
-   --variant {fullstack|frontend|backend} --company "{Name}" --format a4`.) Then `Next`.
+   `button "Upload resume"` → `upload @e<ref> <path>`; tailor via the `apply-kit` skill → `output/applications/<slug>/cv-<slug>.pdf`,
+   or `node engines/cv-builder.mjs --variant {role-family} --company "{Name}" --format a4`.) Then `Next`.
 5. **⚠️ Additional Questions step — READ every question, NEVER answer blind:** the question TEXT is NOT
    in `snapshot -i` (only the bare textbox/radio refs). Read it with `snapshot | grep -E
    "StaticText|\?|pages"` (filter out `skip to|notification`). Then:
@@ -172,7 +172,7 @@ application|Upload resume)"'`. (`@eN [button …` patterns match NOTHING.)
    with the CV attached + every answer given.
 
 ## Other nodes (open-and-hand-off; the apply click is the user's)
-GetOnBoard `Postular`, XpertDirect `Pitch`, Tecla/VanHack (vetting gates) = one-click profile apply →
+GetOnBoard `Postular`, Tecla/VanHack (vetting gates) = one-click profile apply →
 agent-browser OPENS the offer for the user; it does not click the apply. Computrabajo =
 `engines/computrabajo-apply.mjs` (fully automatic, owner-authorized; external offers out of scope). Indeed Apply = `engines/indeed-apply.mjs` (fills to review, never sends). See `docs/career-ops-map.md §4` for each board's exact runbook.
 

@@ -116,7 +116,7 @@ job_search:
       url: "https://www.computrabajo.com"
       login: "email+password"
       role: "source (anonymous WebFetch) + one-click Aplicar"
-    - name: "Wellfound / xpertdirect / tecla / vanhack"
+    - name: "Wellfound / tecla / vanhack"
       url: ""
       login: "per-site"
       role: "source; apply is one-click/vetting gate → user's action"

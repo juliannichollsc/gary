@@ -9,6 +9,7 @@ import { SettingsView } from "./views/SettingsView";
 import { OnboardingView } from "./views/OnboardingView";
 import { OffersView, type Offer } from "./views/OffersView";
 import { MetricsView } from "./views/MetricsView";
+import { InterviewsView } from "./views/InterviewsView";
 import { IntroView } from "./views/IntroView";
 import { useTutorial } from "./tutorial";
 import { TutorialOverlay } from "./components/TutorialOverlay";
@@ -19,7 +20,7 @@ import { useTheme } from "./theme";
 import { useSidebar, setSidebarAvailable, setAppReady, toggleSidebar } from "./layout";
 import { ToastProvider, useToast } from "./toast";
 import { useT } from "./i18n";
-import { MessageSquare, Map, Sparkles, BarChart, Settings, Sun, HelpCircle, Globe, Send, PanelLeft } from "./icons";
+import { MessageSquare, Map, Briefcase, Sparkles, BarChart, Settings, Sun, HelpCircle, Globe, Send, PanelLeft } from "./icons";
 
 // Contenedor animado de la sidebar: al ocultar/mostrar desliza a la izquierda (ancho → 0 + contenido -16px y
 // fade). Sigue montada mientras está oculta (conserva el estado de Conexiones) pero `inert` → sin foco ni clics.
@@ -137,10 +138,16 @@ function AppShell() {
     });
   };
 
+  // Prompts de traspaso al chat (i18n, con {company}/{role}/{url}). El agente usa las skills apply-kit /
+  // interview-prep; el contexto del candidato sale de NotebookLM, nunca de este texto.
+  const offerPrompt = (key: string, o: Offer) =>
+    t(key).replace("{company}", o.company).replace("{role}", o.role).replace("{url}", o.url || "-");
   const prepareApply = (offer: Offer) => {
-    setApplySeed(`prepara la aplicación para ${offer.company} — ${offer.role}`);
+    setApplySeed(offerPrompt("of.prompt.prepare", offer));
     setView("chat");
   };
+  const prepareInterview = (offer: Offer) => { setApplySeed(offerPrompt("iv.prompt.prepare", offer)); setView("chat"); };
+  const mockInterview = (offer: Offer) => { setApplySeed(offerPrompt("iv.prompt.mock", offer)); setView("chat"); };
 
   // Lleva una tarea común al composer del Chat (prefill: el usuario revisa y envía).
   const seedChat = (text: string) => { setApplySeed(text); setView("chat"); };
@@ -158,6 +165,7 @@ function AppShell() {
     const nav: [ViewId, string, JSX.Element][] = [
       ["chat", "nav.chat", <MessageSquare width={16} height={16} />],
       ["offers", "nav.offers", <Map width={16} height={16} />],
+      ["interviews", "nav.interviews", <Briefcase width={16} height={16} />],
       ["onboarding", "nav.onboarding", <Sparkles width={16} height={16} />],
       ["metrics", "nav.metrics", <BarChart width={16} height={16} />],
       ["settings", "nav.settings", <Settings width={16} height={16} />],
@@ -226,8 +234,11 @@ function AppShell() {
           <ChatView theme={theme} active={effView === "chat"} seed={applySeed} onSeedConsumed={() => setApplySeed(null)} />
         </div>
         {effView === "offers" && (
-          <OffersView onPrepareApply={prepareApply} onStartSearch={() => seedChat(t("ch.quick.search"))}
+          <OffersView onPrepareApply={prepareApply} onPrepareInterview={prepareInterview} onStartSearch={() => seedChat(t("ch.quick.search"))}
                       focusOfferId={focusOffer} onFocusConsumed={() => setFocusOffer(null)} />
+        )}
+        {effView === "interviews" && (
+          <InterviewsView onPrepare={prepareInterview} onMock={mockInterview} onOpenOffers={() => setView("offers")} />
         )}
         {effView === "onboarding" && (
           <OnboardingView onDone={() => { justConfigured.current = !configured; setConfigured(true); setView("chat"); }}

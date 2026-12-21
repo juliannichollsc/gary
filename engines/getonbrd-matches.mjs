@@ -1,17 +1,17 @@
 // GetOnBoard /myjobs sweep — filters + "Load more" pagination + per-offer JD read + eligibility.
 // Method (canonical, see .claude/agents/source-getonbrd.md & memory sourcing-always-read-jd):
-//   1. /myjobs filters persist (Programming · Full time · Semi Senior+Senior · salary min 2500). Re-affirm min.
+//   1. /myjobs filters persist (the filters the USER saved on their GetOnBoard account; the salary floor is re-affirmed only if --min is passed).
 //   2. Click "Load more jobs" until exhausted; scrape EVERY card {url,title,seniority,type,location,date}.
 //   3. GetOnBoard has NO date filter → drop cards older than 1 week OURSELVES (from the card date).
 //   4. Read EACH surviving offer's JD via the logged-in CDP browser (~0 tokens, no captcha) and capture
 //      the description + remote-policy/location/sponsorship signals. GetOnBoard is LATAM-heavy and full of
 //      region-locked posts ("Remote (Chile…)", "Santiago (Hybrid)") — an offer only serves the candidate if it is
-//      remote-worldwide, remote-LATAM-incl-Colombia, on-site/hybrid in the configured city, OR offers visa sponsorship.
-//      Hybrid/on-site outside the configured city and remote-restricted-excluding-Colombia w/o sponsorship → flagged DROP.
+//      remote-worldwide, remote in the user's places (--places / config), on-site/hybrid in the configured city, OR offers
+//      visa sponsorship. Hybrid/on-site outside the city and remote-restricted-excluding-the-user's-places w/o sponsorship → DROP.
 // Output: output/gmail-harvest/getonbrd-jobs.json + getonbrd-matches.txt (eligible urls).
-// Usage: node engines/getonbrd-matches.mjs [--min 2500] [--days 7] [--max-loads 60] [--no-desc]
+// Usage: node engines/getonbrd-matches.mjs [--min <user floor>] [--places "country|region|city"] [--days 7] [--max-loads 60] [--no-desc]
 import { chromium } from 'playwright';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { acquireSiteLock } from './_site-lock.mjs';
 import { breathe, machinePace } from './_machine-guard.mjs';
 await acquireSiteLock('getonbrd.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
@@ -19,7 +19,8 @@ await acquireSiteLock('getonbrd.com');   // ONE bot per site + machine budget (a
 const CDP = process.env.CDP_URL || 'http://127.0.0.1:9333';
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
-const MIN = arg('--min', '2500'), DAYS = parseInt(arg('--days', '7'), 10), MAX_LOADS = parseInt(arg('--max-loads', '5'), 10);
+// --min = the USER's salary floor (asked + stored in the RAG); no default — without it the salary box stays empty.
+const MIN = arg('--min', ''), DAYS = parseInt(arg('--days', '7'), 10), MAX_LOADS = parseInt(arg('--max-loads', '5'), 10);
 const NO_DESC = argv.includes('--no-desc');
 const sleep = async (ms) => { await new Promise((r) => setTimeout(r, ms * machinePace())); await breathe(); };   // + machine back-off
 const MONTHS = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11 };
@@ -37,18 +38,18 @@ await p.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {});
 await p.waitForTimeout(2500);
 
 // re-affirm salary minimum (chip opens "$USD/month from [N]  Save")
-try {
-  const chip = p.locator('button').filter({ hasText: /2500|salary|menos de|less than/i }).first();
+if (MIN) try {
+  const chip = p.locator('button').filter({ hasText: new RegExp(`${MIN}|salary|salario|menos de|less than|USD\\/month`, 'i') }).first();
   if (await chip.count()) {
     await chip.click().catch(() => {}); await p.waitForTimeout(900);
-    const inp = p.locator('input[type="number"], input[placeholder*="2500"]').last();
-    if (await inp.count()) await inp.fill(String(MIN)).catch(() => {});
+    const inp = p.locator('input[type="number"]').last();
+    if (MIN && await inp.count()) await inp.fill(String(MIN)).catch(() => {});
     const save = p.locator('a,button').filter({ hasText: /^\s*Save\s*$|Guardar/i }).first();
     if (await save.count()) { await save.click().catch(() => {}); await p.waitForTimeout(1500); }
   }
 } catch {}
 await p.waitForTimeout(1200);
-const chips = await p.evaluate(() => [...document.querySelectorAll('button')].map(b => (b.innerText || '').replace(/\s+/g, ' ').trim()).filter(t => /programming|semi senior|senior|full time|2500/i.test(t)));
+const chips = await p.evaluate((min) => [...document.querySelectorAll('button')].map(b => (b.innerText || '').replace(/\s+/g, ' ').trim()).filter(t => new RegExp(`programming|senior|full time|salary|salario${min ? "|" + min : ""}`, "i").test(t)), MIN);
 console.log('Active filters:', JSON.stringify([...new Set(chips)]));
 
 // paginate via "Load more jobs" — STOP EARLY: GetOnBoard has no date filter and the feed runs
@@ -104,16 +105,35 @@ const scraped = jobs.length;
 // recency filter (≤ DAYS) — GetOnBoard has no date filter in UI
 jobs = jobs.filter(j => { const d = parseCardDate(j.date); return d ? d >= cutoff : true; });
 
+// The user's ELIGIBLE places (owner order 2026-12-09 — nothing about the user hardcoded): `--places "country|region|city"`
+// (from the RAG / onboarding answers) or, if absent, the generated config/easyapply-filter.json → locations + city.
+// Remote-open words (any location / worldwide / global …) are candidate-agnostic and always count.
+const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ALIASES = { 'latin america': ['latin america', 'latam', 'latinoamérica', 'latinoamerica', 'americas', 'américa latina'], americas: ['americas', 'américas'] };
+let PLACES = (arg('--places', '') || '').split('|').map((x) => x.trim().toLowerCase()).filter(Boolean);
+if (!PLACES.length) {
+  try {
+    const cfg = JSON.parse(readFileSync('config/easyapply-filter.json', 'utf8'));
+    // `market: true` zones (United States, EU, … — searched for remote offers only, owner order 2026-12-16) are NOT
+    // places the user can work from → never eligible here.
+    PLACES = [...(cfg.locations || []).filter((l) => !l.market).map((l) => l.loc), cfg.city].filter((x) => x && !/\{\{/.test(x)).map((x) => String(x).toLowerCase());
+  } catch {}
+}
+PLACES = [...new Set(PLACES.flatMap((p) => ALIASES[p] || [p]))].filter((p) => p !== 'worldwide');
+if (!PLACES.length) console.log('⚠ GETONBRD-PLACES: no --places and no config locations — only worldwide/any-location remote roles stay (pass the user\'s country/region).');
+const OPEN = ['any', 'world', 'anywhere', 'global', 'worldwide', 'cualquier'];
+const PLACE_ALT = [...OPEN, ...PLACES].map(reEsc).join('|');
+
 // PATTERN PRE-FILTER on the card location — skip region-locked/hybrid WITHOUT reading the JD
 // (the config rule: don't review them all). The card already shows "Remote (Chile)", "… (Hybrid)",
-// "Remote (Any location)", etc. Only remote-worldwide / LATAM-or-Colombia / blank stays for JD read;
+// "Remote (Any location)", etc. Only remote-worldwide / the user's own places / blank stays for JD read;
 // hybrid/on-site and remote-restricted-to-other-countries are dropped by card pattern.
 const CARD_DROP = (loc) => {
   const L = (loc || '').toLowerCase();
   if (!L) return false; // blank → ambiguous, read JD
   if (/hybrid|on-?site|presencial/.test(L)) return true;
   const par = (L.match(/remote\s*\(([^)]*)\)/) || [])[1];
-  if (par && !/any|world|anywhere|global|latin|americas|latam|colombia|remote/.test(par)) return true; // remote but locked to other place(s)
+  if (par && !new RegExp(`${PLACE_ALT}|^\\s*remote\\s*$`).test(par)) return true; // remote but locked to place(s) not the user's
   return false;
 };
 const droppedByCard = jobs.filter(j => CARD_DROP(j.location));
@@ -123,9 +143,9 @@ console.log(`Scraped ${scraped} cards → ${jobs.length + droppedByCard.length} 
 
 // read each JD via CDP + eligibility signals (only the card-survivors)
 if (!NO_DESC) {
-  // location keywords come from config/profile.yml (location.country/city) — configured country kept; on-site city literal removed for open-source
-  const ELIG = /remote.{0,30}(any|world|anywhere|global|latin|americas|colombia)|work from anywhere|visa|sponsor|relocat|colombia/i;
-  const LOCK = /remote.{0,20}\((?!.*(any|world|anywhere|global|latin|americas|colombia))[^)]*\)|hybrid|on-?site|must be (located|based)/i;
+  // eligible places = the user's (PLACE_ALT above, from --places / the generated config) — never a hardcoded country
+  const ELIG = new RegExp(`remote.{0,30}(${PLACE_ALT})|work from anywhere|visa|sponsor|relocat${PLACES.length ? '|' + PLACES.map(reEsc).join('|') : ''}`, 'i');
+  const LOCK = new RegExp(`remote.{0,20}\\((?!.*(${PLACE_ALT}))[^)]*\\)|hybrid|on-?site|must be (located|based)`, 'i');
   const extract = async (job) => {
     const jp = await ctx.newPage();
     try {

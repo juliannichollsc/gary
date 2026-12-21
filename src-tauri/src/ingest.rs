@@ -45,15 +45,17 @@ pub fn save_cv(name: String, bytes: Vec<u8>) -> Result<String, String> {
 }
 
 // Build a plugin invocation (`npx -y bun main.ts <args>`) rooted at the scripts dir. On Windows `npx` is
-// a .cmd shim, so it must go through cmd.exe; elsewhere invoke npx directly.
+// a .cmd shim. SECURITY (audit 2026-12-09): it used to go through `cmd /C npx …`, where cmd.exe re-parses the
+// args (`&`, `|`, `^`…) — a notebook id / path / cookie value could inject commands. Spawning `npx.cmd`
+// directly lets Rust's std apply its batch-file argument escaping (and refuse an arg it can't escape safely).
 fn plugin_command(args: &[&str]) -> Result<Command, String> {
     let dir = plugin_scripts_dir();
     if !dir.join("main.ts").exists() {
         return Err(format!("plugin de NotebookLM no encontrado en {}", dir.display()));
     }
     let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "npx", "-y", "bun", "main.ts"]);
+        let mut c = Command::new("npx.cmd");
+        c.args(["-y", "bun", "main.ts"]);
         c
     } else {
         let mut c = Command::new("npx");
@@ -177,6 +179,14 @@ pub async fn add_context_source(notebook_id: String, context_path: String) -> Re
     if notebook_id.is_empty() {
         return Ok(false);
     }
+    // Defense in depth: a NotebookLM id is [A-Za-z0-9_-]; the context file must be a file of this project.
+    if !notebook_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("id de notebook inválido".into());
+    }
+    let root = project_root().canonicalize().map_err(|e| e.to_string())?;
+    let ctx = std::path::Path::new(&context_path).canonicalize().map_err(|_| "el archivo de contexto no existe".to_string())?;
+    if !ctx.starts_with(&root) { return Err("el contexto debe estar dentro del proyecto".into()); }
+    let context_path = ctx.to_string_lossy().to_string();
     tauri::async_runtime::spawn_blocking(move || {
         // IDEMPOTENTE: borra cualquier `gary-context.md` previo antes de agregar el nuevo, para no acumular
         // contextos repetidos en el notebook (bug: finish() re-ingestaba y se duplicaba). El CV NO se toca.

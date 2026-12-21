@@ -52,6 +52,7 @@ const RESUME = boolFlag('--resume');
 const ANSWERS_FILE = strFlag('--answers', RESUME ? 'output/indeed-answers.json' : '');
 const MAX_PER_RUN = Math.min(flag('--max', 10), 15);
 const PACE = flag('--pace', 1);
+const HOST_FLAG = strFlag('--host', '');   // the user's Indeed country site, e.g. mx.indeed.com (spliced out of the job list)
 if (!(PACE >= 1)) { console.error('--pace < 1 rechazado: los tiempos por defecto son el mínimo seguro.'); process.exit(1); }
 const MAX_STEPS = 12;
 const CDP = `http://127.0.0.1:${process.env.GARY_BROWSER_PORT || 9333}`;
@@ -74,7 +75,11 @@ const NEXT_RE = /^(continuar|continue|revisar tu postulaci[oó]n|review your app
 const SUBMIT_RE = /enviar|submit|postularse$|send/i;
 
 const jitter = async (a, b) => { await new Promise(r => setTimeout(r, (a + Math.random() * (b - a)) * PACE * machinePace())); await breathe(); };   // + machine back-off
-const toUrl = (x) => /^https?:/.test(x) ? x : `https://co.indeed.com/viewjob?jk=${x}`;
+// A bare job key needs the USER's Indeed country site (`--host co.indeed.com`, or `indeedHost` in the generated
+// config/easyapply-filter.json — from the RAG). Fallback: www.indeed.com (Indeed sends each visitor to their country).
+const INDEED_HOST = (() => { if (/^[a-z]{2,3}\.indeed\.com$|^www\.indeed\.com$|^indeed\.[a-z.]+$/.test(HOST_FLAG)) return HOST_FLAG;
+  try { const h = JSON.parse(readFileSync('config/easyapply-filter.json', 'utf8')).indeedHost; if (/indeed\./.test(h || '') && !/\{\{/.test(h)) return h; } catch {} return 'www.indeed.com'; })();
+const toUrl = (x) => /^https?:/.test(x) ? x : `https://${INDEED_HOST}/viewjob?jk=${x}`;
 const jkOf = (x) => (String(x).match(/jk=([0-9a-f]+)/i) || [, x])[1];
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
 const pending = readJson(PENDING_FILE, {});

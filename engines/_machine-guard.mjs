@@ -102,7 +102,7 @@ let abortCleanup = async () => {};
 export const onAbort = (fn) => { abortCleanup = fn; };   // _site-lock registers "close the tabs this bot opened"
 
 // Admission control — called once by acquireSiteLock() before the bot touches any site.
-export async function admit(name) {
+export async function admit(name, { http = false } = {}) {
   state.name = name;
   state.pace = LEVEL_PACE[perfLevel()] || 1;
   mkdirSync(LOCKS, { recursive: true });
@@ -111,7 +111,8 @@ export async function admit(name) {
     const o = JSON.parse(read(OVERLOAD));
     if (Date.now() - Date.parse(o.at) < 3 * 60e3) refuse(`un bot se detuvo por sobrecarga hace menos de 3 min (${o.why || o.level}) — espera a que el equipo se recupere`);
   } catch {}
-  let b = await budget(), others = runningBots();
+  // BROWSER bots compete for maxBots; HTTP-only engines (kind 'http', no browser) never count and never wait for a slot.
+  let b = await budget(), others = http ? [] : runningBots().filter((o) => o.kind !== 'http');
   if (others.length >= b.maxBots) {
     refuse(`ya hay ${others.length}/${b.maxBots} bots corriendo en este equipo (${others.map((o) => o.site).join(', ')}) — nivel "${b.level}", RAM libre ${b.machine.availGB} GB. Corre este cuando uno termine`);
   }

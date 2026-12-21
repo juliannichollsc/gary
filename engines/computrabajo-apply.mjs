@@ -21,8 +21,16 @@
 //   --roles "<regex>" (title must match: the user's role map, e.g. "react|frontend|full ?stack")
 //   --min-salary <COP/month>   --modalidad remoto|remoto+ciudad|cualquiera   [--ciudad <name>]
 //   [--sin-salario aplicar|saltar]   [--aspiracion <COP>]  (defaults to --min-salary)
-// Other questions → apply-fieldmap answerFor(); any required one without an answer ⇒ NEEDS_ANSWERS
-// (recorded to output/apply-pending-fields.json, NOT sent; resolve from the RAG via learn() and re-run).
+// Other questions → --answers (per-run, from the user's RAG) → apply-fieldmap answerFor().
+// PAUSE → ASK → RESUME (CLAUDE.md MANDATORY rule; added 2026-12-16 after an AI-experience question was sent by hand):
+// a question without an answer — or a conversational step that doesn't take the answer — PAUSES the run ON THAT STEP:
+// the tab stays open, output/computrabajo-pending.json gets the offer + EACH open question (label, step, why, the
+// options seen on screen), the run prints `⏸ COMPUTRABAJO-NEEDS-ANSWERS` and exits cleanly (progress saved, lock
+// released). GARY's LM answers from the RAG, ASKS the user what the RAG lacks (persisting durable answers to the RAG),
+// writes output/computrabajo-answers.json ([{ "re": "<regex over the question>", "value": "<answer / exact option>" }])
+// and runs `--resume --answers output/computrabajo-answers.json` (+ the same preference flags): it re-attaches to the
+// SAME tab, finishes the questionnaire and sends ("Enviar mi HdV") only when EVERY step holds an answer. Never sends
+// with an empty step, never invents an answer.
 //
 // ANTI-BLOCK (same model as LinkedIn / Indeed), JITTERED: ONE tab, SERIAL · 4–9 s per offer view ·
 // 2.5–4.5 s per step · 30–60 s between applications · ≤10 applications per run (--max, cap 15) ·
@@ -31,14 +39,17 @@
 // makes runs resumable.
 //
 // Usage: node engines/computrabajo-apply.mjs --roles <re> --min-salary <COP> --modalidad <m> [--ciudad <c>] [flags] <search-url…>
+//        node engines/computrabajo-apply.mjs --resume --answers output/computrabajo-answers.json --roles … --min-salary … --modalidad …
 import { chromium } from 'playwright';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { answerFor, loadMap, recordUnknowns } from './apply-fields.mjs';
+import { fillConversational, fillLegacy } from './computrabajo-kq.mjs';
 import { acquireSiteLock } from './_site-lock.mjs';
 import { breathe, machinePace } from './_machine-guard.mjs';
 await acquireSiteLock('computrabajo.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
 
 const args = process.argv.slice(2);
+const RESUME = args.includes('--resume'); if (RESUME) args.splice(args.indexOf('--resume'), 1);
 const opt = (k, d) => { const i = args.indexOf(k); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
 const ROLES = opt('--roles', '');
 const MIN = Number(String(opt('--min-salary', '')).replace(/[^0-9]/g, ''));
@@ -46,6 +57,7 @@ const MODALIDAD = opt('--modalidad', '');
 const CIUDAD = opt('--ciudad', '');
 // --answers <json>: per-run answers the supervisor LM derives from THIS user's RAG / gary-context (never committed;
 // lives under output/): [{ "re": "<regex over the question>", "value": "<answer>" }]. Checked before the fieldmap.
+const ANSWERS_PATH = (() => { const i = args.indexOf('--answers'); return i >= 0 ? args[i + 1] : ''; })();
 const RUN_ANSWERS = (() => { const f = opt('--answers', ''); if (!f) return []; try { return JSON.parse(readFileSync(f, 'utf8')).map(a => ({ re: new RegExp(a.re, 'i'), value: String(a.value) })); } catch (e) { console.error(`--answers ilegible: ${e.message}`); process.exit(1); } })();
 const SIN_SALARIO = opt('--sin-salario', 'aplicar');
 const ASPIRACION = String(opt('--aspiracion', '') || MIN);
@@ -57,12 +69,13 @@ const usage = 'Usage: node engines/computrabajo-apply.mjs --roles "<regex>" --mi
 if (!ROLES || !MIN || !['remoto', 'remoto+ciudad', 'cualquiera'].includes(MODALIDAD)) { console.error(`Faltan las preferencias del usuario (pregúntalas, no las supongas).\n${usage}`); process.exit(1); }
 if (MODALIDAD === 'remoto+ciudad' && !CIUDAD) { console.error('--modalidad remoto+ciudad requiere --ciudad (pregúntala al usuario).'); process.exit(1); }
 if (!(PACE >= 1)) { console.error('--pace < 1 rechazado: los tiempos por defecto son el mínimo seguro.'); process.exit(1); }
-if (!args.length) { console.error(usage); process.exit(1); }
+if (!args.length && !RESUME) { console.error(usage); process.exit(1); }
 
 const CDP = `http://127.0.0.1:${process.env.GARY_BROWSER_PORT || 9333}`;
 const ROOT = process.cwd();
 const SEEN_FILE = `${ROOT}/output/computrabajo-seen.json`;
 const BLOCK_FILE = `${ROOT}/output/computrabajo-block.json`;
+const PENDING_FILE = `${ROOT}/output/computrabajo-pending.json`;
 const FINAL = new Set(['APPLIED', 'ALREADY_APPLIED', 'SKIP_EXTERNAL', 'SKIP_SALARY', 'SKIP_MODALITY', 'CLOSED']);
 const ROLE_RE = new RegExp(ROLES, 'i');
 const today = () => new Date().toISOString().slice(0, 10);
@@ -70,7 +83,7 @@ const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); }
 const jitter = async (a, b) => { await new Promise(r => setTimeout(r, (a + Math.random() * (b - a)) * PACE * machinePace())); await breathe(); };   // + machine back-off
 const oiOf = (u) => (String(u).match(/([0-9A-F]{32})/) || [, u])[1];
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-let ABORT = '';
+let ABORT = '', PAUSED = false;
 
 const SEL = {
   detail: '[data-offers-grid-detail-container]',
@@ -121,33 +134,39 @@ function answerKq(q, map) {
   return a && a.policy !== 'ASK_USER' && a.value != null && !/\{\{/.test(String(a.value)) ? String(a.value) : null;
 }
 
-async function fillKq(page) {
-  const map = loadMap();
-  const unknown = [];
-  for (const d of await page.locator(SEL.kq).all()) {
-    const q = (await d.locator('label').first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
-    const ans = answerKq(q, map);
-    const ta = d.locator('textarea, input[type=text]');
-    const radios = d.locator('input[type=radio]');
-    if (await ta.count()) {
-      if (await ta.first().inputValue()) continue;
-      if (ans == null) { unknown.push({ label: q, policy: 'UNKNOWN' }); continue; }
-      await ta.first().pressSequentially(ans, { delay: 30 + Math.random() * 50 });
-    } else if (await radios.count()) {
-      if (await radios.evaluateAll(ns => ns.some(n => n.checked))) continue;
-      let ok = false;
-      if (ans != null) for (const r of await radios.all()) {
-        const t = norm(await r.evaluate(n => n.closest('label')?.innerText || ''));
-        const v = norm(ans);
-        if (t && (t === v || t.startsWith(v) || v.startsWith(t) || (/^(si|yes)/.test(v) && /^(si|yes)/.test(t)) || (/^no\b/.test(v) && /^no\b/.test(t)))) {
-          await r.evaluate(n => n.closest('label').click()); ok = true; break;
-        }
-      }
-      if (!ok) unknown.push({ label: q, policy: ans == null ? 'UNKNOWN' : 'NO_MATCHING_OPTION', options: await radios.evaluateAll(ns => ns.map(n => n.closest('label')?.innerText?.trim()).filter(Boolean)) });
+const kqDeps = () => { const map = loadMap(); return { answerKq: (q) => answerKq(q, map), jitter }; };
+const targetIdOf = async (page) => { try { const c = await page.context().newCDPSession(page); const { targetInfo } = await c.send('Target.getTargetInfo'); await c.detach().catch(() => {}); return targetInfo.targetId; } catch { return ''; } };
+// PAUSE on the open step: the tab stays exactly there; the pending file tells the LM what to ask.
+async function pauseHere(page, { url, title, conversational, steps, at, unknown }) {
+  const pending = { date: today(), at: new Date().toISOString(), url, oi: oiOf(url), title, targetId: await targetIdOf(page),
+    conversational, steps, step: at ?? null, questions: unknown };
+  writeFileSync(PENDING_FILE, JSON.stringify(pending, null, 2));
+  recordUnknowns('Computrabajo', title, url, unknown);
+  return { url, title, status: 'NEEDS_ANSWERS', paused: true, unknown, note: `PAUSADA en el cuestionario (pestaña abierta) — responde y --resume` };
+}
+async function sendKq(page, { url, title, label }) {
+  await jitter(2500, 4500);
+  const sendP = page.waitForResponse(r => /\/candidate\/kq\/apply/.test(r.url()), { timeout: 20000 }).catch(() => null);
+  await page.locator(`${SEL.send}:visible`).first().click({ timeout: 15000 });
+  const sent = await sendP;
+  return sent?.ok() ? { url, title, status: 'APPLIED', note: `${label} — "Enviar mi HdV" enviado` } : { url, title, status: 'ERROR', note: `envío KQ sin confirmación (${sent?.status()})` };
+}
+// Finish the questionnaire from where it is (normal run: from step 0; --resume: from the paused step).
+async function finishKq(page, { url, title, startAt = 0 }) {
+  const steps = await page.locator('[form-apply-kq] [data-div-kq-id]').count();
+  const legacy = await page.locator(SEL.kq).count();
+  if (steps > legacy) {
+    const r = await fillConversational(page, { steps, startAt, ...kqDeps() });
+    const allFilled = await page.locator('[form-apply-kq] [data-kq-answer-hidden]').evaluateAll(ns => ns.length > 0 && ns.every(n => n.value.trim()));
+    if (r.unknown.length || !allFilled) {
+      const unknown = r.unknown.length ? r.unknown : [{ label: '(paso sin completar)', step: r.at ?? null, why: 'STEP_NOT_ACCEPTED', options: [] }];
+      return pauseHere(page, { url, title, conversational: true, steps, at: r.at, unknown });
     }
-    await jitter(400, 1000);
+    return sendKq(page, { url, title, label: `cuestionario conversacional (${steps}) respondido` });
   }
-  return unknown;
+  const unknown = await fillLegacy(page, kqDeps());
+  if (unknown.length) return pauseHere(page, { url, title, conversational: false, steps: legacy, at: null, unknown });
+  return sendKq(page, { url, title, label: 'preguntas respondidas' });
 }
 
 async function applyOne(page, card) {
@@ -183,59 +202,10 @@ async function applyOne(page, card) {
       ? { url, title, status: 'APPLIED', note: 'sin preguntas — postulación enviada' }
       : { url, title, status: 'ERROR', note: `respuesta inesperada: ${JSON.stringify(json).slice(0, 120)}` };
   }
-  // Conversational KQ variant (mapped live 2026-11-10, ConversationVariant=A): one question per step
-  // ([data-div-kq-id] + label[data-kq-question-text] + hidden [data-kq-answer-hidden]); the answer is typed into
-  // the chat box #inputText + Enter, which fills that step's hidden input and reveals the next one. "Enviar mi HdV"
-  // only becomes visible after the last step. Any step without a known answer → leave UNSENT (NEEDS_ANSWERS);
-  // never send unless EVERY step's hidden input holds a value (no empty answers, ever).
-  const steps = await page.locator('[form-apply-kq] [data-div-kq-id]').count();
-  const legacy = await page.locator(SEL.kq).count();
-  if (steps > legacy) {
-    const unknownC = await fillKqConversational(page, steps);
-    const allFilled = await page.locator('[form-apply-kq] [data-kq-answer-hidden]').evaluateAll(ns => ns.length > 0 && ns.every(n => n.value.trim()));
-    if (unknownC.length || !allFilled) {
-      if (unknownC.length) recordUnknowns('Computrabajo', title, url, unknownC);
-      await page.locator('a[back-show-detail-container-click]').first().click().catch(() => {});
-      return { url, title, status: 'NEEDS_ANSWERS', unknown: unknownC, note: `NO enviada: cuestionario conversacional (${steps} pasos) — ${unknownC.length ? 'preguntas sin respuesta en el RAG' : 'pasos sin completar'}` };
-    }
-    await jitter(2500, 4500);
-    const sendC = page.waitForResponse(r => /\/candidate\/kq\/apply/.test(r.url()), { timeout: 20000 }).catch(() => null);
-    await page.locator(`${SEL.send}:visible`).first().click({ timeout: 15000 });
-    const sentC = await sendC;
-    return sentC?.ok() ? { url, title, status: 'APPLIED', note: `cuestionario conversacional (${steps}) respondido — "Enviar mi HdV" enviado` } : { url, title, status: 'ERROR', note: `envío KQ conversacional sin confirmación (${sentC?.status()})` };
-  }
-  const unknown = await fillKq(page);
-  if (unknown.length) {
-    recordUnknowns('Computrabajo', title, url, unknown);
-    await page.locator('a[back-show-detail-container-click]').first().click().catch(() => {});   // leave it unsent
-    return { url, title, status: 'NEEDS_ANSWERS', unknown, note: 'NO enviada: resolver desde el RAG del usuario (learn) y re-correr' };
-  }
-  await jitter(2500, 4500);
-  const sendP = page.waitForResponse(r => /\/candidate\/kq\/apply/.test(r.url()), { timeout: 20000 }).catch(() => null);
-  await page.locator(SEL.send).first().click();
-  const sent = await sendP;
-  return sent?.ok() ? { url, title, status: 'APPLIED', note: 'preguntas respondidas — "Enviar mi HdV" enviado' } : { url, title, status: 'ERROR', note: `envío KQ sin confirmación (${sent?.status()})` };
+  // Questionnaire (legacy or conversational — see computrabajo-kq.mjs). Unknown / not accepted → PAUSE on that step.
+  return finishKq(page, { url, title });
 }
 
-async function fillKqConversational(page, steps) {
-  const map = loadMap();
-  const unknown = [];
-  for (let i = 0; i < steps; i++) {
-    const step = page.locator('[form-apply-kq] [data-div-kq-id]').nth(i);
-    await step.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
-    await jitter(2500, 4500);                                   // the label is "typed" in — let it settle
-    const q = ((await step.locator('label').first().getAttribute('data-kq-question-text').catch(() => '')) ||
-               (await step.locator('label').first().innerText().catch(() => ''))).replace(/\s+/g, ' ').trim();
-    const ans = answerKq(q, map);
-    if (ans == null || !String(ans).trim()) { unknown.push({ label: q, policy: 'UNKNOWN' }); break; }
-    await page.locator('#inputText').pressSequentially(String(ans), { delay: 30 + Math.random() * 50 });
-    await page.keyboard.press('Enter');
-    await jitter(2500, 4500);
-    const v = await step.locator('[data-kq-answer-hidden]').inputValue().catch(() => '');
-    if (!v.trim()) { unknown.push({ label: q, policy: 'STEP_NOT_ACCEPTED' }); break; }
-  }
-  return unknown;
-}
 
 const block = readJson(BLOCK_FILE, null);
 if (block?.date === today()) { console.error(`⛔ COMPUTRABAJO-BLOCK hoy (${block.reason}). No se reintenta el mismo día.`); process.exit(2); }
@@ -245,6 +215,40 @@ let browser;
 try { browser = await chromium.connectOverCDP(CDP); }
 catch { console.error(`CDP down en ${CDP} — inicia el navegador de automatización.`); process.exit(1); }
 const ctx = browser.contexts()[0];
+const NEEDS_LINE = (p) => `⏸ COMPUTRABAJO-NEEDS-ANSWERS ${p.questions.length} pregunta(s) en "${p.title.slice(0, 70)}" — pestaña abierta en el paso. `
+  + `LM: responde desde el RAG del usuario, PREGUNTA al usuario lo que falte (y guárdalo en el RAG), escribe output/computrabajo-answers.json `
+  + `y corre: node engines/computrabajo-apply.mjs --resume --answers output/computrabajo-answers.json <mismos flags de preferencias>\n`
+  + p.questions.map((q) => `   · ${q.label}  [${q.why}${q.answerTried ? ` · probé "${q.answerTried}"` : ''}${q.options?.length ? ` · opciones: ${q.options.slice(0, 8).join(' | ')}` : ''}]`).join('\n');
+
+// ── --resume: re-attach to the SAME tab paused on the questionnaire and finish it ──────────────────────────────
+if (RESUME) {
+  const pend = readJson(PENDING_FILE, null);
+  if (!pend) { console.error('No hay output/computrabajo-pending.json — nada que reanudar.'); process.exit(1); }
+  let tab = null;
+  for (const p of ctx.pages()) { if (await targetIdOf(p) === pend.targetId) { tab = p; break; } }
+  if (!tab || !(await tab.locator('[form-apply-kq]').first().isVisible().catch(() => false))) {
+    console.error(`⚠ COMPUTRABAJO-RESUME: la pestaña pausada ya no está abierta en el cuestionario (${pend.title}). Re-corre la búsqueda normal con --answers: la oferta sigue sin enviar y se reintenta.`);
+    unlinkSync(PENDING_FILE); await browser.close().catch(() => {}); process.exit(0);
+  }
+  tab.on('response', r => { if (r.status() === 429 && /computrabajo\.com/.test(r.url())) ABORT ||= 'HTTP 429'; });
+  const r = await finishKq(tab, { url: pend.url, title: pend.title, startAt: pend.step ?? 0 }).catch(e => ({ url: pend.url, title: pend.title, status: 'ERROR', note: String(e.message).slice(0, 160) }));
+  console.log(JSON.stringify(r));
+  const seen0 = readJson(SEEN_FILE, {});
+  if (r.paused) { console.log(NEEDS_LINE(readJson(PENDING_FILE, pend))); await browser.close().catch(() => {}); process.exit(0); }
+  seen0[pend.oi] = { status: r.status, date: today() };
+  writeFileSync(SEEN_FILE, JSON.stringify(seen0, null, 2));
+  unlinkSync(PENDING_FILE);
+  if (/output\/computrabajo-answers\.json$/.test(ANSWERS_PATH) && existsSync(ANSWERS_PATH)) unlinkSync(ANSWERS_PATH);   // per-run file (durable answers live in the RAG)
+  if (r.status === 'APPLIED') await tab.close().catch(() => {});
+  console.log(`RESULT ${JSON.stringify({ status: r.status, url: pend.url, title: pend.title })}`);
+  await browser.close().catch(() => {});
+  process.exit(0);
+}
+if (existsSync(PENDING_FILE)) {
+  const p = readJson(PENDING_FILE, {});
+  console.error(`⏸ Hay una postulación PAUSADA esperando respuestas ("${p.title || '?'}"). Resuélvela primero con --resume (o borra output/computrabajo-pending.json si el usuario la envió a mano).`);
+  process.exit(0);
+}
 const page = await ctx.newPage();                 // ONE tab for the whole run
 // ≥1440 px keeps the split-grid layout; at ~960 px Computrabajo opens the detail as a modal + .overlay that
 // blocks every later card click (seen 2026-11-10: 12 ERROR click timeouts after the first apply).
@@ -282,7 +286,7 @@ for (const search of args) {
   for (const el of await page.locator('article').all()) {
     const href = await el.locator('a[href*="/ofertas-de-trabajo/"]').first().getAttribute('href').catch(() => null);
     if (!href) continue;
-    const oi = oiOf(href), url = new URL(href, 'https://co.computrabajo.com').href.split('#')[0];
+    const oi = oiOf(href), url = new URL(href, page.url()).href.split('#')[0];   // the user's own country site (mx., ar., pe., co.…)
     const title = (await el.locator('h2, a[href*="/ofertas-de-trabajo/"]').first().innerText().catch(() => '')).trim();
     if (FINAL.has(seen[oi]?.status)) continue;
     let r;
@@ -296,6 +300,13 @@ for (const search of args) {
       views++;
     }
     console.log(JSON.stringify(r));
+    if (r.paused) {                                // tab stays on the step; stop the run cleanly (progress saved)
+      seen[oi] = { status: r.status, date: today() };
+      writeFileSync(SEEN_FILE, JSON.stringify(seen, null, 2));
+      bump(r.status); PAUSED = true;
+      console.log(NEEDS_LINE(readJson(PENDING_FILE, { title: r.title, questions: r.unknown })));
+      break outer;
+    }
     bump(r.status);
     if (r.status === 'SKIP_ROLE' || r.status === 'SKIP_OLD') continue;   // not persisted: role map / window may change
     if (r.status === 'APPLIED') applies++;
@@ -309,5 +320,5 @@ for (const search of args) {
   }
 }
 console.log(`Resumen: ${JSON.stringify(counts)}`);
-await page.close().catch(() => {});
+if (!PAUSED) await page.close().catch(() => {});   // a paused application keeps its tab open on the questionnaire
 await browser.close();

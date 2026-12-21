@@ -3,7 +3,7 @@
 // navegador de automatización. El "Actualizar CV" re-ingesta para refrescar el contexto.
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, StatusDot, Input } from "../components/ui";
+import { Button, StatusDot, Input, PasswordInput } from "../components/ui";
 import { File } from "../icons";
 import type { ViewId } from "../components/Sidebar";
 import { loadOnboarding, type CvFile } from "../onboarding";
@@ -184,7 +184,10 @@ export function SettingsView({ onNavigate }: { onNavigate?: (v: ViewId) => void 
           </div>
         </section>
 
-        {/* 4) Idioma */}
+        {/* 4) Claves de fuentes opcionales (Jooble) — archivo solo-usuario fuera del proyecto (docs/api-keys.md) */}
+        <SourceKeys />
+
+        {/* 5) Idioma */}
         <section className="settings__section">
           <div className="settings__head">
             <h2>{t("lang.title")}</h2>
@@ -200,5 +203,114 @@ export function SettingsView({ onNavigate }: { onNavigate?: (v: ViewId) => void 
         </section>
       </div>
     </div>
+  );
+}
+
+// Optional job-source API keys: each user registers their OWN free key (docs/api-keys.md). Saved by Rust
+// save_source_key in a user-only file outside the project (owner decision 2026-12-15 — the keychain froze Linux on a
+// locked keyring); the engines read it directly, so no terminal restart is needed.
+const SOURCE_KEY_FIELDS = [
+  { id: "jooble", label: "Jooble API key — jooble.org (US)", signup: "https://jooble.org/api/about" },
+  { id: "reed", label: "Reed API key — reed.co.uk (UK)", signup: "https://www.reed.co.uk/developers/jobseeker" },
+] as const;
+// Jooble gives one key PER COUNTRY SITE (<cc>.jooble.org) — same list as engines/providers/_source-keys.mjs.
+const LS_KEYS_OPEN = "gary-keys-open";
+const JOOBLE_COUNTRIES = ["co", "mx", "ar", "cl", "pe", "ec", "ve", "uy", "pa", "cr", "br", "es", "uk", "ca", "de", "fr", "nl", "it", "ie", "pt", "au", "in"];
+
+function SourceKeys() {
+  const t = useT();
+  const toast = useToast();
+  const [stored, setStored] = useState<Record<string, boolean>>({});
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  // "+" adds one Jooble country row per click (one key per country site); "−" folds the whole list (remembered).
+  const [rows, setRows] = useState<string[]>([]);
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(LS_KEYS_OPEN) !== "0"; } catch { return true; } });
+  const refresh = () => invoke<Record<string, boolean>>("source_keys_status").then(setStored).catch(() => {});
+  useEffect(() => { refresh(); }, []);
+  const toggle = () => setOpen((o) => { try { localStorage.setItem(LS_KEYS_OPEN, o ? "0" : "1"); } catch { /* memory only */ } return !o; });
+
+  const savedCcs = JOOBLE_COUNTRIES.filter((cc) => stored[`jooble_${cc}`]);
+  const freeCcs = JOOBLE_COUNTRIES.filter((cc) => !stored[`jooble_${cc}`] && !rows.includes(cc));
+  const addRow = () => { if (freeCcs.length) setRows((r) => [...r, freeCcs[0]]); };
+  const setRowCc = (i: number, cc: string) => setRows((r) => {
+    const old = r[i];
+    setDraft((d) => { const { [`jooble_${old}`]: v, ...rest } = d; return v ? { ...rest, [`jooble_${cc}`]: v } : rest; });
+    return r.map((x, k) => (k === i ? cc : x));
+  });
+  const dropRow = (i: number) => setRows((r) => { setDraft((d) => { const { [`jooble_${r[i]}`]: _v, ...rest } = d; return rest; }); return r.filter((_, k) => k !== i); });
+
+  const save = async () => {
+    const entries = Object.entries(draft).filter(([, v]) => v.trim());
+    if (!entries.length) return;
+    try {
+      for (const [id, key] of entries) await invoke("save_source_key", { id, key: key.trim() });
+      setDraft({});
+      setRows([]);
+      await refresh();
+      toast.show({ type: "success", message: t("keys.saved") });
+    } catch {
+      toast.show({ type: "danger", message: t("keys.error") });
+    }
+  };
+  const remove = async (id: string) => {
+    await invoke("delete_source_key", { id }).catch(() => {});
+    refresh();
+  };
+  const savedCount = Object.values(stored).filter(Boolean).length;
+  return (
+    <section className="settings__section">
+      <div className="settings__head settings__head--toggle">
+        <div>
+          <h2 id="keys-title">{t("keys.title")}</h2>
+          <p>{t("keys.desc")}</p>
+        </div>
+        <Button variant="ghost" className="settings__fold" onClick={toggle} aria-expanded={open} aria-controls="keys-list"
+          aria-label={open ? t("keys.hide") : t("keys.show")} title={open ? t("keys.hide") : t("keys.show")}>
+          <span aria-hidden="true">{open ? "−" : "+"}</span>
+          {!open && <span className="settings__fold-count">{savedCount} {t("keys.stored").toLowerCase()}</span>}
+        </Button>
+      </div>
+      {open && (
+        <div className="settings__control" id="keys-list" role="group" aria-labelledby="keys-title">
+          {SOURCE_KEY_FIELDS.map((f) => (
+            <div key={f.id} className="settings__control settings__control--row settings__keyrow">
+              <PasswordInput label={f.label} stored={stored[f.id]} storedLabel={t("keys.stored")} autoComplete="off" spellCheck={false}
+                value={draft[f.id] ?? ""} placeholder={stored[f.id] ? "••••••••" : ""}
+                onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, [f.id]: v })); }} />
+              {stored[f.id]
+                ? <Button variant="ghost" onClick={() => remove(f.id)}>{t("keys.remove")}</Button>
+                : <Button variant="ghost" onClick={() => openInBrowser(f.signup)}>{t("keys.get")}</Button>}
+            </div>
+          ))}
+          <h3 className="settings__subhead">{t("keys.joobleCountries")} <span className="settings__fold-count">({savedCcs.length})</span></h3>
+          {savedCcs.map((cc) => (
+            <div key={cc} className="settings__control settings__control--row settings__keyrow">
+              <span className="settings__keychip">{cc}.jooble.org · {t("keys.stored")}</span>
+              <Button variant="ghost" onClick={() => remove(`jooble_${cc}`)} aria-label={`${t("keys.remove")} ${cc}.jooble.org`}>{t("keys.remove")}</Button>
+            </div>
+          ))}
+          {rows.map((cc, i) => (
+            <div key={`${cc}-${i}`} className="settings__control settings__control--row settings__keyrow">
+              <label className="field settings__cc">
+                <select className="input" value={cc} onChange={(e) => setRowCc(i, e.currentTarget.value)} aria-label={t("keys.joobleCountry")}>
+                  {JOOBLE_COUNTRIES.filter((x) => x === cc || (!stored[`jooble_${x}`] && !rows.includes(x))).map((x) => <option key={x} value={x}>{x}.jooble.org</option>)}
+                </select>
+              </label>
+              <PasswordInput label={`Jooble — ${cc}.jooble.org`} autoComplete="off" spellCheck={false} value={draft[`jooble_${cc}`] ?? ""}
+                onChange={(e) => { const v = e.currentTarget.value; setDraft((d) => ({ ...d, [`jooble_${cc}`]: v })); }} />
+              <Button variant="ghost" onClick={() => openInBrowser(`https://${cc}.jooble.org/api/about`)}>{t("keys.get")}</Button>
+              <Button variant="ghost" onClick={() => dropRow(i)} aria-label={`${t("keys.dropRow")} ${cc}.jooble.org`} title={t("keys.dropRow")}>−</Button>
+            </div>
+          ))}
+          <div className="settings__control settings__control--row">
+            <Button variant="ghost" onClick={addRow} disabled={!freeCcs.length} aria-label={t("keys.addCountry")}>+ {t("keys.addCountry")}</Button>
+          </div>
+          <div className="settings__control settings__control--row">
+            <Button variant="primary" onClick={save} disabled={!Object.values(draft).some((v) => v.trim())}>{t("keys.save")}</Button>
+            <span className="field__helper">{t("keys.helper")}</span>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

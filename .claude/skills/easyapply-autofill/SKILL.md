@@ -26,7 +26,7 @@ plain words, the question's language, 1–3 short sentences for open questions (
 asks for more), concrete facts from the CV/RAG (a project, a tool, a number) — no superlatives, no buzzword lists,
 no "passionate/rockstar/expert in everything", no em-dash-heavy AI prose, never more years or skills than the RAG
 says. A real gap is said plainly ("Not in production yet; I've used it in side projects."). Short factual fields get
-the bare fact ("8", "Medellín, Colombia", "Yes").
+the bare fact ("{YEARS}", "{CITY}, {COUNTRY}", "Yes").
 **Fit the FIELD, not just the question** (`engines/field-types.mjs`): each pending question carries `accepts`
 (type · min/max · ≤N chars · pattern · options). Answer in exactly that shape — number field → ONE number (no ranges,
 no words); choice/select → copy ONE listed option verbatim; url → a full https URL; email/tel/date → that format;

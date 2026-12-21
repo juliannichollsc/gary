@@ -6,21 +6,21 @@
 <style>body{font:14px sans-serif;width:1400px}.pop{display:none;border:1px solid #999;padding:8px;position:absolute;background:#fff}.open{display:block}
 .card{border-bottom:1px solid #ddd;padding:8px;cursor:pointer;width:500px}#jd{position:absolute;left:620px;top:200px;width:600px}</style></head><body>
 <main>
-<input data-testid="typeahead-input" componentkey="semanticSearchBox" placeholder="Describe the job you want" style="width:400px" value="Full Stack Developer Colombia">
+<input data-testid="typeahead-input" componentkey="semanticSearchBox" placeholder="Describe the job you want" style="width:400px" value="Software Engineer Chile">
 <nav style="margin:10px 0">
   <div role="button" aria-label="Filter by Date posted" id="dp" style="display:inline-block;border:1px solid #333;padding:4px 10px">Date posted</div><input type="checkbox" id="dpOn" style="display:none">
   <div class="pop" id="dpPop"><label><input type="radio" name="d" aria-label="Past month">Past month</label><br>
     <label><input type="radio" name="d" aria-label="Past week">Past week</label><br>
     <label><input type="radio" name="d" aria-label="Past 24 hours">Past 24 hours</label><br><button id="dpReset">Reset</button> <a href="#" id="dpShow">Show results</a></div>
 </nav>
-<div id="hdr"><span id="count">99+ results</span> <div role="button" aria-expanded="false" id="loc" style="display:inline-block">Colombia</div> <a href="#">How promoted jobs are ranked</a> · <a href="#">How AI search works</a></div>
-<div class="pop" id="locPop"><input id="locIn" value="Colombia"><button aria-label="Clear location" id="locClear">×</button><div id="locList"><a href="#">Colombia</a><br><a href="#">Medellín, Antioquia, Colombia</a></div></div>
+<div id="hdr"><span id="count">99+ results</span> <div role="button" aria-expanded="false" id="loc" style="display:inline-block">Chile</div> <a href="#">How promoted jobs are ranked</a> · <a href="#">How AI search works</a></div>
+<div class="pop" id="locPop"><input id="locIn" value="Chile"><button aria-label="Clear location" id="locClear">×</button><div id="locList"><a href="#">Chile</a><br><a href="#">Santiago, Santiago Metropolitan Region, Chile</a></div></div>
 <div id="cards"></div><div id="jd"></div>
 <div id="pager"><button aria-label="Page 1">1</button><button aria-label="Page 2">2</button></div>
 </main>
 <script>
 const Q = document.querySelector('[data-testid=typeahead-input]');
-const state = { q: Q.value, loc: 'Colombia', date: '', page: 1 };
+const state = { q: Q.value, loc: 'Chile', date: '', page: 1 };
 const AGES = { '': ['2 days ago', '1 month ago', '3 weeks ago', '5 days ago'], 'Past week': ['2 days ago', '1 day ago', '5 days ago', '3 days ago'] };
 function render() {
   document.getElementById('count').textContent = (state.date ? 24 : 99) + (state.date ? '' : '+') + ' results';
@@ -38,7 +38,7 @@ const bindOpts = () => document.querySelectorAll('#locList a').forEach((a) => a.
 document.getElementById('loc').onclick = () => { document.getElementById('locPop').classList.add('open'); document.getElementById('loc').setAttribute('aria-expanded', 'true'); document.getElementById('locIn').value = state.loc; bindOpts(); };
 document.getElementById('locClear').onclick = () => { const i = document.getElementById('locIn'); i.value = ''; i.focus(); };
 document.getElementById('locIn').oninput = (e) => {
-  const v = e.target.value; const opts = ['Colombia', 'Latin America', 'Worldwide', 'Medellín, Antioquia, Colombia'].filter((o) => o.toLowerCase().startsWith(v.toLowerCase()));
+  const v = e.target.value; const opts = ['Chile', 'Latin America', 'Worldwide', 'Santiago, Santiago Metropolitan Region, Chile'].filter((o) => o.toLowerCase().startsWith(v.toLowerCase()));
   document.getElementById('locList').innerHTML = opts.map((o) => `<a href="#">${o}</a>`).join('<br>');
   bindOpts();
 };

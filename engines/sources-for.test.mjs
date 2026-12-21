@@ -1,0 +1,22 @@
+// Regression test for engines/sources-for.mjs + config/job-sources.yml (0 tokens, offline): node engines/sources-for.test.mjs
+import { readFileSync } from 'node:fs';
+import yaml from 'js-yaml';
+import { plan, regionOf } from './sources-for.mjs';
+let fail = 0;
+const eq = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fail++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ` → got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`); };
+const map = yaml.load(readFileSync('config/job-sources.yml', 'utf8'));
+const all = [...map.ats, ...(map.employers || []), ...map.global, ...Object.values(map.countries).flat()];
+eq('every row has access + status', all.every((r) => r.access && r.status), true);
+eq('every candidate has a priority', all.filter((r) => r.status === 'candidate').every((r) => /^P[123]$/.test(r.priority || '')), true);
+eq('no candidate data in the map (no e-mails / phones)', /@[a-z0-9-]+\.[a-z]{2,}|\+\d{6,}/i.test(readFileSync('config/job-sources.yml', 'utf8')), false);
+eq('region of MX', regionOf('MX'), 'LATAM');
+const mx = plan(map, { country: 'MX', modality: 'remote' });
+eq('remote MX runs its country + global + LATAM neighbours', ['mx.computrabajo.com', 'himalayas.app', 'pe.computrabajo.com'].every((d) => mx.run.some((s) => s.domain === d)), true);
+const fr = plan(map, { country: 'FR', modality: 'onsite' });
+eq('on-site user gets no remote-only boards', fr.run.some((s) => s.domain === 'himalayas.app'), false);
+eq('on-site user still gets LinkedIn', fr.run.some((s) => s.domain === 'linkedin.com'), true);
+eq('on-site user gets no neighbour countries', fr.run.some((s) => /de|es/.test(s.why) && s.why.includes('remote')), false);
+eq('unknown country → flagged, global still runs', [plan(map, { country: 'GT', modality: 'remote' }).covered, plan(map, { country: 'GT', modality: 'remote' }).run.length > 0], [false, true]);
+eq('backlog sorted by priority (P1 first)', fr.propose.session[0].includes('[P1'), true);
+console.log(fail ? `\n${fail} FAILED` : '\nall passed');
+process.exit(fail ? 1 : 0);

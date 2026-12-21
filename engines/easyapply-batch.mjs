@@ -1,14 +1,16 @@
 // Multi-tab PARALLEL LinkedIn Easy Apply filler. One CDP connect → opens N tabs and
 // fills N Easy Apply applications to the "Submit application" step IN PARALLEL, leaving
 // each modal open for the user's 1-click Submit. Persists progress (never reprocesses),
-// rotates location in the configured order, accepts the configured on-site city, and honors a
-// USD-2700 floor in any currency. The filler is dumb: unknown input → skip offer + record it.
+// rotates location in the configured order, accepts the configured on-site city, and honors the user's
+// comp floor (only if they set one) in any currency. The filler is dumb: unknown input → skip offer + record it.
 //
 // Prereq: the dedicated debug Chrome on :9333 (engines/start-chrome-debug.cmd). Usage: node engines/easyapply-batch.mjs [N tabs=3]
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fillForm, recordUnknowns } from './apply-fields.mjs';
 import { acquireSiteLock } from './_site-lock.mjs';
+import * as LG from './_linkedin-guard.mjs';
+LG.refuseIfBlocked();                    // a LinkedIn block earlier today (any LinkedIn engine) → exit 3, no same-day retry
 await acquireSiteLock('linkedin.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
 
 const TARGET = parseInt(process.argv[2] || '3', 10);   // how many Submit-ready apps to accumulate (tabs left open)
@@ -16,36 +18,49 @@ const TARGET = parseInt(process.argv[2] || '3', 10);   // how many Submit-ready 
 // budget and trip LinkedIn's integrity check). The old 2-tab default is capped to 1.
 const CONCURRENCY = 1;
 const ROOT = process.cwd(); // GARY runs engines with CWD = project root (never a hardcoded career-ops path)
-const CV = { frontend: `${ROOT}/docs/roles/frontend/cv-base-frontend.pdf`, fullstack: `${ROOT}/docs/roles/fullstack/cv-base-fullstack.pdf` };
-// candidate values come from config/apply-fieldmap.json + config/profile.yml — never hardcode PII
-const PHONE = '{{PHONE}}';
+// candidate values come from config/apply-fieldmap.json + the NotebookLM RAG — never hardcode PII
 const SEEN_FILE = `${ROOT}/output/easyapply-seen.json`;
 
-// Location rotation in the configured order. onsite=true searches without the remote filter (on-site city).
+// ── ALL search/fit filters are the USER'S DATA (owner order 2026-12-09: "debe salir de las preguntas y de
+// NotebookLM, no quemado en el proyecto"). They live ONLY in the GENERATED, gitignored config/easyapply-filter.json,
+// which the LM builds from the NotebookLM RAG (gary-context.md role map) + the onboarding answers it ASKS the user:
+// titles · locations (+ optional `geo` LinkedIn geoId per zone) · city (+ `cityGeo`) · positive · reject ·
+// optional rejectTitles (seniority the user excludes) · optional minMonthlyUsd (ONLY if the user asked for a floor).
+// No built-in candidate: without that file the engine refuses (exit 2).
+const CFG_FILE = `${ROOT}/config/easyapply-filter.json`;
+let CFG = null;
+try { CFG = JSON.parse(readFileSync(CFG_FILE, 'utf8')); } catch {}
+if (!CFG || !(CFG.titles || []).length || /\{\{/.test(JSON.stringify([CFG.titles, CFG.locations, CFG.positive, CFG.city || '']))) {
+  console.error('⛔ EASYAPPLY-FILTERS missing: config/easyapply-filter.json has no confirmed titles/locations/positive.'
+    + ' LM: build them from the NotebookLM RAG (gary-context.md role map) + ASK the user zone/modality, write the file, then re-run.');
+  process.exit(2);
+}
+// Generic LinkedIn geoIds of BIG zones (public LinkedIn ids — not candidate data). A configured `geo` wins.
+const ZONE_GEO = { 'latin america': '91000005', 'united states': '103644278', canada: '101174742', 'european union': '91000000',
+  'united kingdom': '101165590', worldwide: '92000000' };
 const LOCS = [
-  { n: 'Latin America', g: '91000005' },
-  { n: 'United States', g: '103644278' },
-  { n: 'Canada', g: '101174742' },
-  { n: 'European Union', g: '91000000' },
-  { n: 'United Kingdom', g: '101165590' },
-  { n: 'Worldwide', g: '92000000' },
-  { n: '{{CITY}} (on-site OK)', g: '105287833', onsite: true },
+  ...(CFG.locations || []).map((L) => ({ n: L.loc, g: /^\d+$/.test(String(L.geo || '')) ? String(L.geo) : ZONE_GEO[String(L.loc || '').toLowerCase()] })).filter((L) => L.g),
+  ...(CFG.city && /^\d+$/.test(String(CFG.cityGeo || '')) ? [{ n: `${CFG.city} (on-site OK)`, g: String(CFG.cityGeo), onsite: true }] : []),
 ];
-const ROLES = ['Frontend Developer', 'Full Stack Developer', 'React Developer', 'Angular Developer', 'Mobile Developer'];
+if (!LOCS.length) { console.error('⛔ EASYAPPLY-FILTERS: no location has a LinkedIn geoId (add `geo` per zone / `cityGeo`).'); process.exit(2); }
+const ROLES = CFG.titles;
 const url = (kw, g, onsite, start) =>
   `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(kw)}&geoId=${g}` +
   `&f_AL=true&f_JT=F&f_TPR=r604800&sortBy=DD${onsite ? '' : '&f_WT=2'}&start=${start}`;
 
-const titleFits = (t) => /front|react|angular|next|vue|mobile|react native|ui engineer|full.?stack|software engineer|web developer/i.test(t)
-  && !/\b(staff|principal|lead|manager|director|head|vp|architect)\b/i.test(t)
-  && !/\b(junior|jr\.?|entry|intern|trainee|becario|practicante|graduate|apprentice)\b/i.test(t);
-const descDisqualifies = (d) => /\b(10\+? years|7-10 years|at least 8 years|9\+ years)\b/i.test(d)
-  || /\baws\b[^.]{0,40}(required|must have|expert|strong experience|proficien)/i.test(d)
-  || /\b(java|c#|\.net|golang|\bgo\b|rust|salesforce|sap)\b[^.]{0,30}(required|expert|strong|proficien)/i.test(d)
-  || /\b(c1\/c2|c1 or c2|c2 level)\b/i.test(d) || /english[^.]{0,30}\b(c1|c2)\b/i.test(d);
-// Comp floor: USD 2,700/mo (~32,400/yr) in ANY currency. Reject only if it clearly states LESS.
+const POSITIVE = new RegExp((CFG.positive || []).join('|') || '$^', 'i');
+const REJECT = (CFG.reject || []).filter((r) => r.re && !/\{\{/.test(r.re)).map((r) => ({ re: new RegExp(r.re, 'i'), why: r.why }));
+const REJECT_TITLE = (CFG.rejectTitles || []).length ? new RegExp(CFG.rejectTitles.join('|'), 'i') : null;
+const titleWords = ROLES.flatMap((t) => String(t).toLowerCase().split(/[^a-z0-9+#.]+/)).filter((w) => w.length > 3 && !/^(developer|engineer|desarrollador|ingeniero|senior|junior)$/.test(w));
+// Title fits = it names one of the user's roles / stack signals and none of the seniorities they excluded.
+const titleFits = (t) => (POSITIVE.test(t) || titleWords.some((w) => t.toLowerCase().includes(w)))
+  && !(REJECT_TITLE && REJECT_TITLE.test(t)) && !REJECT.some((r) => /junior|entry/i.test(r.why || '') && r.re.test(t));
+const descDisqualifies = (d) => REJECT.some((r) => r.re.test(d));
+// Comp floor ONLY if the user set one (comp is informational by default — CLAUDE.md). Any currency → USD/month.
 const RATES = { usd: 1, us$: 1, $: 1, eur: 1.08, '€': 1.08, gbp: 1.27, '£': 1.27, cad: 0.73, mxn: 0.058, cop: 0.00025, ars: 0.001, brl: 0.18 };
+const FLOOR = Number(CFG.minMonthlyUsd) || 0;
 function compTooLow(d) {
+  if (!FLOOR) return false;
   const re = /(usd|us\$|eur|gbp|cad|mxn|cop|ars|brl|[$€£])\s*([\d.,]{2,})\s*(k|mil|million|millones)?\s*(?:\/|per|al)?\s*(month|mo\b|mes|year|yr|annum|año|hour|hr|hora)?/gi;
   let m, lowest = Infinity;
   while ((m = re.exec(d))) {
@@ -58,9 +73,17 @@ function compTooLow(d) {
     if (/year|yr|annum|año/.test(per)) usd /= 12; else if (/hour|hr|hora/.test(per)) usd *= 160;
     if (usd > 200) lowest = Math.min(lowest, usd); // ignore tiny/garbage matches
   }
-  return lowest !== Infinity && lowest < 2700; // only reject when a real figure is clearly below floor
+  return lowest !== Infinity && lowest < FLOOR; // only reject when a real figure is clearly below the user's floor
 }
-const variantOf = (t) => /full.?stack|backend|node|software engineer/i.test(t) && !/front|react|angular|ui/i.test(t) ? 'fullstack' : 'frontend';
+// CV to attach = the user's base variant PDF for the role family the title names (apply-kit / cv-builder output,
+// gitignored). No variant file → don't upload (LinkedIn keeps the resume already on the profile).
+let VARIANTS = [];
+try { VARIANTS = Object.keys(JSON.parse(readFileSync(`${ROOT}/data/cv/base/cv-data.json`, 'utf8')).variants || {}); } catch {}
+const cvFor = (t) => {
+  const v = VARIANTS.find((x) => t.toLowerCase().includes(String(x).toLowerCase().split(/[^a-z]+/)[0])) || VARIANTS[0];
+  const f = v && `${ROOT}/output/cv-variants/cv-base-${String(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`;
+  return f && existsSync(f) ? f : null;
+};
 
 const loadSeen = () => { try { return new Set(JSON.parse(readFileSync(SEEN_FILE, 'utf8'))); } catch { return new Set(); } };
 const appliedCompanies = () => { try { return readFileSync(`${ROOT}/data/applications.md`, 'utf8').split('\n').filter(l => l.startsWith('|')).map(l => (l.split('|')[3] || '').trim().toLowerCase()).filter(Boolean); } catch { return []; } };
@@ -118,8 +141,6 @@ async function fillModal(page, meta) {
     if (!(await dlg.count())) return fin('modal-closed');
     await page.waitForTimeout(1000);
     try { const { unknown } = await fillForm(dlg, page); for (const u of unknown) if (!allUnknown.find(x => x.label === u.label)) allUnknown.push(u); } catch {}
-    const ph = dlg.getByRole('textbox', { name: /phone|teléfono|móvil|mobile/i }).first();
-    try { if (await ph.count() && !(await ph.inputValue().catch(() => 'x'))) await ph.fill(PHONE, { timeout: 2000 }); } catch {}
     const submit = dlg.getByRole('button', { name: /Submit application|Enviar solicitud/i }).first();
     if (await submit.count() && await submit.isVisible().catch(() => false)) return fin('READY-to-submit'); // leave open — his click
     const before = (await dlg.innerText().catch(() => '')).slice(0, 240);
@@ -157,7 +178,7 @@ async function processOffer(c) {
     }
     await easyBtn.click({ timeout: 6000 });
     await page.waitForSelector('div[role=dialog]', { timeout: 10000 }).catch(() => {});
-    try { const fi = page.locator('div[role=dialog] input[type=file]').first(); if (await fi.count()) await fi.setInputFiles(CV[variantOf(r.title)], { timeout: 3000 }); } catch {}
+    try { const fi = page.locator('div[role=dialog] input[type=file]').first(); const cv = cvFor(r.title); if (cv && await fi.count()) await fi.setInputFiles(cv, { timeout: 3000 }); } catch {}
     r.outcome = await fillModal(page, r);
     if (r.outcome !== 'READY-to-submit') { // not ready → record + close the tab to keep things clean
       try { await page.keyboard.press('Escape'); await page.waitForTimeout(500); const dq = page.getByRole('button', { name: /Discard|Descartar|Save|Guardar/i }).first(); if (await dq.count()) await dq.click({ timeout: 1500 }).catch(() => {}); await page.close(); } catch {}

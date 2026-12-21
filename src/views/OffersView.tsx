@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, ScoreMeter, StatusBox, type OfferStatus } from "../components/ui";
+import { Button, ScoreMeter, StatusBox, OFFER_STATUSES, statusGlyph, type OfferStatus } from "../components/ui";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/states";
 import { FilterMenu } from "../components/FilterMenu";
 import { CvGenModal } from "../components/CvGenModal";
@@ -27,7 +27,7 @@ const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in 
 // TODO(spec 07): this in-file mock is DERIVED from data/offers-master.md example rows so the view renders
 // realistically offline. It will be replaced by the Rust `run_engine` / offers-master.md parser, which
 // must emit this exact shape (company-deduped, 0–5 two-way-fit score, [ ]/[x]/[~] status). Candidate-agnostic.
-export type Channel = "Gmail" | "LinkedIn" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Web";
+export type Channel = "Gmail" | "LinkedIn" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Bolsas" | "Web";
 
 export interface Offer {
   id: string;
@@ -35,7 +35,7 @@ export interface Offer {
   role: string;
   channel: Channel;
   score: number;        // 0–5 two-way-fit
-  status: OfferStatus;  // pendiente [ ] · aplicada [x] · flag [~]
+  status: OfferStatus;  // pendiente [ ] · aplicada [x] · flag [~] · activa [>] · contratado [+] · rechazado [-]
   url: string;
   meta?: string;        // comp / location, shown in mono
   // Detalle por oferta (el CV tailored que GARY crea es throwaway, uno por oferta):
@@ -43,24 +43,34 @@ export interface Offer {
   cvVariant?: string;   // variante de rol usada (Frontend / Fullstack / Backend)
   cvPath?: string;      // ubicación del archivo en disco
   roleSummary?: string; // descripción del rol / resumen del CV para ese ATS (reemplaza "respuestas borrador")
+  coverPath?: string;   // carta de presentación del kit (engines/apply-kit.mjs), si la hay
+  kitReady?: boolean;   // el kit pasó la verificación ATS (páginas, texto legible, sin frases copiadas)
 }
 
-// "ATS" = ofertas del scanner zero-token de 16 providers (engines/scan.mjs), aparte de las conexiones.
+// Búsqueda de personas en LinkedIn para pedir un referido (reclutadores) o una intro (equipo del rol). Son
+// ENLACES que el usuario abre en SU navegador — GARY no los recorre ni scrapea (0 tokens, sin bots).
+export function referralLinks(o: Pick<Offer, "company" | "role">) {
+  const kw = (q: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(q)}&origin=GLOBAL_SEARCH_HEADER`;
+  const roleWord = o.role.replace(/\(.*?\)/g, "").replace(/\b(senior|sr\.?|junior|jr\.?|lead|staff|principal|ssr|semi ?senior)\b/gi, "").replace(/[—–|,].*$/, "").trim();
+  return { recruiters: kw(`${o.company} recruiter`), team: kw(`${o.company} ${roleWord}`.trim()) };
+}
+
+// Cambia la casilla de estado de la fila en data/offers-master.md (comando Rust, determinista).
+export const setOfferStatus = (o: Offer, status: OfferStatus) =>
+  invoke("set_offer_status", { company: o.company, url: o.url, status });
+
+// "ATS" = ofertas del scanner zero-token (engines/scan.mjs) en tableros ATS de empresas; "Bolsas" = las bolsas de empleo
+// que lee ese mismo scanner (SimplyHired, Jooble, elempleo, tableros remotos), separadas de los ATS (2026-12-17).
 // "Web" = páginas de empresa halladas por la búsqueda web del LM en la sesión (skill source-web, sin bots).
-const CHANNELS: Channel[] = ["Gmail", "LinkedIn", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Web"];
-const STATUSES: { value: OfferStatus; label: string }[] = [
-  { value: "pendiente", label: "Pendiente" },
-  { value: "aplicada", label: "Aplicada" },
-  { value: "flag", label: "Flag" },
-];
+const CHANNELS: Channel[] = ["Gmail", "LinkedIn", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
 
 
 // ---------- Detalle por oferta (drawer lateral) ----------
 // El CV tailored que GARY crea (nombre + variante + ubicación) y la descripción del rol / resumen del CV
 // para ese ATS, con la acción principal ("Preparar aplicación") a mano.
-function OfferDrawer({ offer: o, onClose, onPrepare, onRegenerate, onOpen }: {
-  offer: Offer; onClose: () => void; onPrepare: (o: Offer) => void; onRegenerate: (o: Offer) => void;
-  onOpen: (path: string) => void;
+function OfferDrawer({ offer: o, onClose, onPrepare, onPrepareInterview, onRegenerate, onOpen, onStatus }: {
+  offer: Offer; onClose: () => void; onPrepare: (o: Offer) => void; onPrepareInterview?: (o: Offer) => void;
+  onRegenerate: (o: Offer) => void; onOpen: (path: string) => void; onStatus: (o: Offer, s: OfferStatus) => void;
 }) {
   const t = useT();
   const ref = useRef<HTMLElement>(null);
@@ -84,10 +94,17 @@ function OfferDrawer({ offer: o, onClose, onPrepare, onRegenerate, onOpen }: {
 
       <div className="offerdrawer__facts">
         <ScoreMeter score={o.score} />
-        <StatusBox status={o.status} />
+        <StatusBox status={o.status} label={t(`of.status.${o.status}`)} />
         <span className="offerdrawer__channel">{o.channel}</span>
       </div>
       {o.meta && <p className="offerdrawer__meta">{o.meta}</p>}
+
+      <label className="offerdrawer__status">
+        <span className="offerdrawer__label">{t("of.detail.status")}</span>
+        <select className="input" value={o.status} onChange={(e) => onStatus(o, e.target.value as OfferStatus)}>
+          {OFFER_STATUSES.map((s) => <option key={s} value={s}>{statusGlyph(s)} {t(`of.status.${s}`)}</option>)}
+        </select>
+      </label>
 
       <section className="offerdrawer__block">
         <h3 className="offerdrawer__label">{t("of.detail.roledesc")}</h3>
@@ -111,12 +128,29 @@ function OfferDrawer({ offer: o, onClose, onPrepare, onRegenerate, onOpen }: {
             {o.cvPath && <code className="offerdrawer__path" title={o.cvPath}>{o.cvPath}</code>}
             <div className="offerdrawer__actions">
               <Button variant="ghost" size="sm" disabled={!o.cvPath} onClick={() => o.cvPath && onOpen(o.cvPath)}>{t("of.detail.viewpdf")}</Button>
+              {o.coverPath && <Button variant="ghost" size="sm" onClick={() => onOpen(o.coverPath!)}>{t("of.detail.viewcover")}</Button>}
               <Button variant="ghost" size="sm" onClick={() => onRegenerate(o)}>{t("of.detail.regen")}</Button>
             </div>
+            {o.kitReady !== undefined && o.kitReady !== null && (
+              <p className={`offerdrawer__text ${o.kitReady ? "" : "offerdrawer__text--warn"}`}>{t(o.kitReady ? "of.detail.kit.ok" : "of.detail.kit.fix")}</p>
+            )}
           </>
         ) : (
           <p className="offerdrawer__text offerdrawer__text--muted">{t("of.detail.nocv")}</p>
         )}
+      </section>
+
+      <section className="offerdrawer__block">
+        <h3 className="offerdrawer__label">{t("of.detail.referral")}</h3>
+        <p className="offerdrawer__text offerdrawer__text--muted">{t("of.detail.referral.hint")}</p>
+        <div className="offerdrawer__actions">
+          <button className="offerdrawer__link" onClick={() => onOpen(referralLinks(o).recruiters)}>
+            {t("of.detail.referral.recruiters")} <ExternalLink width={13} height={13} aria-hidden />
+          </button>
+          <button className="offerdrawer__link" onClick={() => onOpen(referralLinks(o).team)}>
+            {t("of.detail.referral.team")} <ExternalLink width={13} height={13} aria-hidden />
+          </button>
+        </div>
       </section>
 
       <footer className="offerdrawer__foot">
@@ -124,15 +158,18 @@ function OfferDrawer({ offer: o, onClose, onPrepare, onRegenerate, onOpen }: {
         <p className={`offerdrawer__guard ${["Computrabajo", "Dice", "Hireline"].includes(o.channel) ? "offerdrawer__guard--auto" : ""}`}>
           {o.channel === "Computrabajo" ? t("of.guard.ct") : o.channel === "Dice" ? t("of.guard.dice") : o.channel === "Hireline" ? t("of.guard.hireline") : t("of.guard.short")}
         </p>
-        <Button variant={o.score >= 4 ? "primary" : "secondary"} onClick={() => onPrepare(o)}>{t("of.prepare")}</Button>
+        {o.status === "activa" && onPrepareInterview
+          ? <Button variant="primary" onClick={() => onPrepareInterview(o)}>{t("iv.prepare")}</Button>
+          : <Button variant={o.score >= 4 ? "primary" : "secondary"} onClick={() => onPrepare(o)}>{t("of.prepare")}</Button>}
       </footer>
     </aside>
   );
 }
 
 // ---------- View ----------
-export function OffersView({ onPrepareApply, onStartSearch, focusOfferId, onFocusConsumed }: {
+export function OffersView({ onPrepareApply, onPrepareInterview, onStartSearch, focusOfferId, onFocusConsumed }: {
   onPrepareApply: (offer: Offer) => void;
+  onPrepareInterview?: (offer: Offer) => void;
   onStartSearch?: () => void;
   focusOfferId?: string | null;   // abrir esta oferta al entrar (paleta de comandos)
   onFocusConsumed?: () => void;
@@ -183,6 +220,12 @@ export function OffersView({ onPrepareApply, onStartSearch, focusOfferId, onFocu
   const openLocalPath = useCallback((path: string) => {
     invoke("open_path", { path }).catch((e) => toast.show({ type: "danger", message: `${t("toast.open.failed")}: ${e}` }));
   }, [toast, t]);
+
+  const changeStatus = useCallback((o: Offer, status: OfferStatus) => {
+    setOfferStatus(o, status)
+      .then(() => { setOffers((list) => list.map((x) => (x.id === o.id ? { ...x, status } : x))); toast.show({ type: "success", message: `${o.company}: ${t(`of.status.${status}`)}` }); })
+      .catch((e) => { toast.show({ type: "danger", message: `${t("of.status.failed")}: ${e}` }); reload(); });
+  }, [toast, t, reload]);
 
   const toggle = <T,>(set: Set<T>, value: T): Set<T> => {
     const next = new Set(set);
@@ -332,7 +375,7 @@ export function OffersView({ onPrepareApply, onStartSearch, focusOfferId, onFocu
                           </span>
                         </div>
                         <div role="gridcell"><ScoreMeter score={o.score} /></div>
-                        <div role="gridcell"><StatusBox status={o.status} /></div>
+                        <div role="gridcell"><StatusBox status={o.status} label={t(`of.status.${o.status}`)} /></div>
                         <div role="gridcell" className="offerrow__action">
                           <button
                             className={`btn btn--sm ${o.score >= 4 ? "btn--primary" : "btn--secondary"}`}
@@ -375,7 +418,7 @@ export function OffersView({ onPrepareApply, onStartSearch, focusOfferId, onFocu
                     selected={channelFilter} onToggle={(c) => setChannelFilter((s) => toggle(s, c))}
                     onClear={() => setChannelFilter(new Set())} />
         <FilterMenu label={t("of.col.status")}
-                    options={STATUSES.map((s) => ({ value: s.value, label: t(`of.status.${s.value}`) }))}
+                    options={OFFER_STATUSES.map((s) => ({ value: s, label: t(`of.status.${s}`) }))}
                     selected={statusFilter} onToggle={(v) => setStatusFilter((s) => toggle(s, v))}
                     onClear={() => setStatusFilter(new Set())} />
 
@@ -411,6 +454,7 @@ export function OffersView({ onPrepareApply, onStartSearch, focusOfferId, onFocu
         {content}
         {showDrawer && (
           <OfferDrawer offer={current} onClose={() => setDrawerOpen(false)} onPrepare={onPrepareApply}
+                       onPrepareInterview={onPrepareInterview} onStatus={changeStatus}
                        onRegenerate={setRegen} onOpen={openLocalPath} />
         )}
       </div>

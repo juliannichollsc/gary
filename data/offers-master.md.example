@@ -16,7 +16,11 @@
   - Score: 0–5 two-way-fit vs the candidate's role/skill map (data/cv/base/gary-context.md + RAG).
     Only ≥4.0 are "apply"; 3.5–3.9 are "review"; <3.5 collapse into a one-line "discard".
     COMP handling per the candidate's preference (DATA) — common case: informational, never a filter/penalty.
-  - Status boxes:  [ ] = pending · [x] = applied / closed / skip · [~] = flag.
+  - Status boxes:  [ ] = pending · [x] = applied / closed / skip · [~] = flag · [>] = activa (replied / interviewing)
+                   · [+] = contratado · [-] = rechazado. The user sets [>]/[+]/[-] from the app (Rust set_offer_status);
+                   [>]/[+]/[-] rows are NEVER purged by the weekly freshness purge.
+  - Notes may end with ` · kit: output/applications/<slug>/` (skill apply-kit — the app shows its CV/letter) and
+    ` · etapa: <stage> <date>` (skill interview-prep). Never candidate data in a row.
   - Region-locked lines (US/UK/EU/India/…-only, E-Verify/work-auth, hybrid/on-site elsewhere) are
     DELETED unless the offer explicitly offers visa sponsorship. Closed/expired = [x].
   - Row format:  - [ ] **{Company}** — {Role} — {score} — {url} — {channel} — {notes / status}
@@ -29,7 +33,7 @@
 
 # Offers Master — every offer to apply to (consolidated, all channels)
 
-> Single canonical doc, persists across sessions. `[ ]` pending · `[x]` applied/closed/skip · `[~]` flag. **Mark on apply.** Last updated: **{{DATE}}**.
+> Single canonical doc, persists across sessions. `[ ]` pending · `[x]` applied/closed/skip · `[~]` flag · `[>]` activa · `[+]` contratado · `[-]` rechazado. **Mark on apply.** Last updated: **{{DATE}}**.
 
 ## Session metrics ({{DATE}})
 
@@ -50,8 +54,12 @@
 | A · LinkedIn EasyApply | 0 | not run |
 | B · Manual (GetOnBoard / Computrabajo / …) | 0 | not run |
 | C · LinkedIn via Gmail alerts | 0 | not run |
+| C2 · LinkedIn · solo tarjeta (mapped from the search card, no JD) | 0 | not run |
+| G · Gmail alerts — any site (non-LinkedIn read logged out by offer-reader) | 0 | not run |
 | D · Himalayas | 0 | not run |
 | E · Session boards (Dice / Hireline / Glassdoor / Dover) | 0 | not run |
+| ATS · scan.mjs (company ATS boards, title-only) | 0 | not run |
+| Bolsas · scan.mjs (SimplyHired / Jooble / elempleo / remote boards, title-only) | 0 | not run |
 | W · Web — company career pages (in-session LM search) | 0 | not run |
 | **Applied total** | **0** | nothing applied (never auto-submit) |
 | **Actionable, not yet applied** | **0** | — |
@@ -64,6 +72,12 @@ _(not run)_
 
 ## CANAL C — LinkedIn via Gmail alerts
 _(not run)_
+
+## CANAL LinkedIn · solo tarjeta
+_(not run — `linkedin-scan.mjs` (read mode `easy`) maps every non-Easy-Apply card WITHOUT opening it → `output/linkedin-cards.json`; after the day's Easy Apply, `offer-reader.mjs --linkedin-cards` (card pre-filter, 0 requests) → `linkedin-scan.mjs --urls output/gmail-harvest/reader-linkedin-pending.json` reads them WITH the session in the views left and the survivors get a score in CANAL A/C. Cards never read stay HERE, separated like the ATS rows (no score): `- [ ] **{Company}** — {Role} — s/JD — https://www.linkedin.com/jobs/view/{id}/ — LinkedIn — filt:{date} — {location (modality)} · _(LinkedIn: solo tarjeta, sin JD)_ · apply: manual`)_
+
+## CANAL Gmail — alertas (cualquier sitio)
+_(not run — `gmail-harvest.mjs --days 7 --by-day --any-site` → `offer-reader.mjs --in …` reads every NON-LinkedIn offer of the alert inbox logged out (any board, ATS or company page); LinkedIn offers go card-pre-filtered to the logged-in reader. Rows whose URL is a known board resolve to that board's channel in the app; the rest live here: `- [ ] **{Company}** — {Role} — {score} — {url} — Gmail ({site}) — {location · posted} — apply: manual`)_
 
 ## CANAL D — Himalayas
 _(not run)_
@@ -79,6 +93,12 @@ _(not run — `node engines/board-sweep.mjs --site glassdoor`)_
 
 ## CANAL Dover
 _(not run — `node engines/dover-jobs.mjs` — map only, the user applies on each offer's own form)_
+
+## CANAL ATS
+_(not run — `node engines/scan.mjs` (0 tokens): job boards on an ATS of the EMPLOYER (Greenhouse / Lever / Ashby / Workable / SmartRecruiters / Recruitee / Workday). Rows: `- [ ] **{Company}** — {Role} — s/JD — {url} — ATS — filt:{date} — {location} · _(ATS: solo título, sin WebFetch)_ · apply: manual`)_
+
+## CANAL Bolsas
+_(not run — the same `node engines/scan.mjs` run (0 tokens): JOB BOARDS read by API/feed/keyword — SimplyHired · Jooble · elempleo · Working Nomads · Jobspresso · Remotive · Remote OK · We Work Remotely · Jobicy · The Muse · Real Work From Anywhere. Kept APART from the ATS rows (owner order 2026-12-17). Rows: `- [ ] **{Company}** — {Role} — s/JD — {url} — Bolsas ({board}) — filt:{date} — {location} · _(Bolsa: solo título, sin WebFetch)_ · apply: manual`)_
 
 ## CANAL Web
 _(not run — in-session LM web search on company career pages, skill `source-web`; no bots, never in background. Rows: `- [ ] **{Company}** — {Role} — {score} — {company-page url} — Web — {modality · location · posted date} — apply: manual`)_

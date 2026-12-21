@@ -69,6 +69,11 @@ export const BarChart = (p: SVGProps<SVGSVGElement>) => (
   <svg {...S(p)}><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></svg>
 );
 
+// Briefcase — the Entrevistas view (active hiring processes).
+export const Briefcase = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...S(p)}><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18" /></svg>
+);
+
 export const User = (p: SVGProps<SVGSVGElement>) => (
   <svg {...S(p)}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
 );

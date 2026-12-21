@@ -6,7 +6,7 @@ use tauri::Manager;
 
 use crate::settings::project_root;
 
-const SOURCES: [&str; 12] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Web"];
+const SOURCES: [&str; 13] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
 
 // Parse `data/metrics.md` "## Hunts" rows → { hunts: Hunt[] } (matches src/metrics.ts). Empty if no rows.
 // Row: `- {date} — {model} — tokens={T} — total={N} — real={M} — LinkedIn:a, Gmail:b, …`
@@ -65,11 +65,41 @@ fn channel_of(s: &str) -> Option<&'static str> {
     else if l.contains("indeed") { Some("Indeed") }
     else if l.contains("linkedin") { Some("LinkedIn") }
     else if l.contains("gmail") { Some("Gmail") }
-    // ATS = zero-token 18-provider scanner (engines/scan.mjs). Resolve by ATS host, or the `## CANAL ATS` header.
+    // "Más conexiones" (2026-12-17, beta session boards, map only): URL host or `## CANAL <name>` header → its Conexiones name.
+    else if l.contains("torre.ai") || l.contains("canal torre") { Some("Torre") }
+    else if l.contains("wellfound.com") || l.contains("canal wellfound") { Some("Wellfound") }
+    else if l.contains("welcometothejungle.com") || l.contains("canal welcome to the jungle") { Some("Welcome to the Jungle") }
+    else if l.contains("tecla.io") || l.contains("canal tecla") { Some("Tecla") }
+    else if l.contains("vanhack.com") || l.contains("canal vanhack") { Some("VanHack") }
+    else if l.contains("occ.com.mx") || l.contains("canal occ") { Some("OCC Mundial") }
+    else if l.contains("bumeran.com") || l.contains("canal bumeran") { Some("Bumeran") }
+    else if l.contains("laborum.cl") || l.contains("canal laborum") { Some("Laborum") }
+    else if l.contains("catho.com.br") || l.contains("canal catho") { Some("Catho") }
+    else if l.contains("magneto365.com") || l.contains("canal magneto") { Some("Magneto") }
+    // 2026-12-18: top LATAM + Central America boards (Similarweb Nov 2026). Brasil before InfoJobs: its header contains "canal infojobs".
+    else if l.contains("zonajobs.com.ar") || l.contains("canal zonajobs") { Some("ZonaJobs") }
+    else if l.contains("multitrabajos.com") || l.contains("canal multitrabajos") { Some("Multitrabajos") }
+    else if l.contains("chiletrabajos.cl") || l.contains("canal chiletrabajos") { Some("Chiletrabajos") }
+    else if l.contains("trabajando.cl") || l.contains("canal trabajando") { Some("Trabajando") }
+    else if l.contains("infojobs.com.br") || l.contains("canal infojobs brasil") { Some("InfoJobs Brasil") }
+    else if l.contains("konzerta.com") || l.contains("canal konzerta") { Some("Konzerta") }
+    else if l.contains("tecoloco.") || l.contains("estascontratado.com") || l.contains("canal tecoloco") { Some("Tecoloco") }
+    else if l.contains("ziprecruiter.com") || l.contains("canal ziprecruiter") { Some("ZipRecruiter") }
+    else if l.contains("infojobs.net") || l.contains("canal infojobs") { Some("InfoJobs") }
+    else if l.contains("stepstone.de") || l.contains("canal stepstone") { Some("StepStone") }
+    else if l.contains("seek.com.au") || l.contains("canal seek") { Some("SEEK") }
+    else if l.contains("naukri.com") || l.contains("canal naukri") { Some("Naukri") }
+    // Bolsas = JOB BOARDS read by the zero-token scanner (engines/scan.mjs keyword/feed providers) — separated from the
+    // real ATS boards on 2026-12-17 (owner: "separar el empleo de los ats"). Checked before ATS (URL host or header).
+    else if l.contains("simplyhired.") || l.contains("jooble.org") || l.contains("elempleo.com") || l.contains("workingnomads.com")
+         || l.contains("jobspresso.co") || l.contains("remotive.com") || l.contains("remoteok.com") || l.contains("weworkremotely.com")
+         || l.contains("jobicy.com") || l.contains("themuse.com") || l.contains("solid.jobs") || l.contains("realworkfromanywhere.com")
+         || l.contains("arbeitnow.com") || l.contains("news.ycombinator.com") || l.contains("reed.co.uk")
+         || l.contains("canal bolsas") { Some("Bolsas") }
+    // ATS = employer boards on an ATS (Greenhouse/Ashby/Lever/…) found by the same scanner, or the `## CANAL ATS` header.
     else if l.contains("greenhouse.io") || l.contains("ashbyhq.com") || l.contains("lever.co")
          || l.contains("workable.com") || l.contains("smartrecruiters.com") || l.contains("recruitee.com")
-         || l.contains("myworkdayjobs.com") || l.contains("workday") || l.contains("workingnomads.com")
-         || l.contains("jobspresso.co") || l.contains("canal ats") { Some("ATS") }
+         || l.contains("myworkdayjobs.com") || l.contains("workday") || l.contains("canal ats") { Some("ATS") }
     else { None }
 }
 
@@ -77,7 +107,9 @@ fn channel_of(s: &str) -> Option<&'static str> {
 //
 // The file is SECTION-ORGANIZED (## CANAL X — LinkedIn/Computrabajo/Himalayas…), and rows do NOT carry a
 // channel column. Real row shape (fields ` — `-separated, score sometimes absent, notes may contain ` — `):
-//   - [ ] **{Company}** — {Role} — [{score 0–5}] — {url} — {notes…}   ([x]=applied, [~]=flag)
+//   - [ ] **{Company}** — {Role} — [{score 0–5}] — {url} — {notes…}
+// Status box: [ ] pendiente · [x] aplicada · [~] flag · [>] activa (in process: replied / interviews) ·
+//             [+] contratado · [-] rechazado. Notes may carry `kit: output/applications/<slug>/` (engines/apply-kit.mjs).
 // So we resolve the channel from the row's URL host first (most reliable), falling back to the nearest
 // `##`/`###` section header; score = the first numeric field before the URL (else 0); notes = everything
 // after the URL. This tolerates the score-less Himalayas shortlist rows and em-dashes inside notes.
@@ -91,7 +123,7 @@ pub fn read_offers() -> Value {
         // Track the current channel from headers; a channel-less subheader (### B · APPLY) keeps the parent.
         if t.starts_with('#') { if let Some(c) = channel_of(t) { section_channel = Some(c); } continue; }
         if !t.starts_with("- [") { continue; }
-        let status = if t.starts_with("- [x]") { "aplicada" } else if t.starts_with("- [~]") { "flag" } else { "pendiente" };
+        let status = match status_of(t) { Some(s) => s, None => "pendiente" };
         let close = match t.find(']') { Some(i) => i + 1, None => continue };
         let parts: Vec<&str> = t[close..].split(" — ").map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
         if parts.len() < 3 { continue; } // need at least company, role, url
@@ -103,6 +135,8 @@ pub fn read_offers() -> Value {
             .find_map(|p| p.parse::<f64>().ok()).unwrap_or(0.0);
         let url = parts.get(url_idx).copied().unwrap_or("");
         let notes = parts.get(url_idx + 1..).map(|s| s.join(" — ")).unwrap_or_default();
+        let kit = kit_files(&notes);
+        let notes = strip_kit(&notes);
         // Under `## CANAL Web` the section wins: those rows point at company pages that often live on an ATS
         // host (greenhouse/lever/…), which would otherwise resolve to the ATS channel.
         let channel = if section_channel == Some("Web") { "Web" } else { channel_of(url).or(section_channel).unwrap_or("") };
@@ -115,9 +149,89 @@ pub fn read_offers() -> Value {
             "channel": channel,
             "status": status,
             "meta": if notes.is_empty() { Value::Null } else { json!(notes) },
+            "cvFile": kit.get("cvFile").cloned().unwrap_or(Value::Null),
+            "cvPath": kit.get("cvPath").cloned().unwrap_or(Value::Null),
+            "coverPath": kit.get("coverPath").cloned().unwrap_or(Value::Null),
+            "kitReady": kit.get("ready").cloned().unwrap_or(Value::Null),
         }));
     }
     json!(offers)
+}
+
+// `- [x] …` → the UI status. Unknown glyph → None (the caller treats it as pendiente).
+fn status_of(line: &str) -> Option<&'static str> {
+    let g = line.get(2..5)?;
+    match g { "[ ]" => Some("pendiente"), "[x]" | "[X]" => Some("aplicada"), "[~]" => Some("flag"),
+              "[>]" => Some("activa"), "[+]" => Some("contratado"), "[-]" => Some("rechazado"), _ => None }
+}
+fn glyph_of(status: &str) -> Option<&'static str> {
+    match status { "pendiente" => Some("[ ]"), "aplicada" => Some("[x]"), "flag" => Some("[~]"),
+                   "activa" => Some("[>]"), "contratado" => Some("[+]"), "rechazado" => Some("[-]"), _ => None }
+}
+
+// `kit: output/applications/<slug>/` in a row's notes → the files apply-kit.mjs wrote (report.json). Only paths
+// INSIDE output/applications/ are followed (the notes are LM-written text, never trusted as an arbitrary path).
+fn kit_dir(notes: &str) -> Option<std::path::PathBuf> {
+    let i = notes.find("kit: ")?;
+    let rel = notes[i + 5..].split(|c: char| c.is_whitespace() || c == '·' || c == '—').next()?.trim_end_matches(',');
+    if rel.is_empty() || rel.contains("..") || !rel.starts_with("output/applications/") { return None; }
+    Some(project_root().join(rel))
+}
+fn kit_files(notes: &str) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    let Some(dir) = kit_dir(notes) else { return out };
+    let Ok(text) = std::fs::read_to_string(dir.join("report.json")) else { return out };
+    let Ok(r) = serde_json::from_str::<Value>(&text) else { return out };
+    let abs = |rel: &str| project_root().join(rel).to_string_lossy().to_string();
+    if let Some(cv) = r.pointer("/files/cv").and_then(|v| v.as_str()) {
+        // The PDFs are throwaway (deleted after the application is sent, operating-rules §6) → only list what exists.
+        if cv.starts_with("output/applications/") && !cv.contains("..") && project_root().join(cv).is_file() {
+            out.insert("cvFile".into(), json!(cv.rsplit('/').next().unwrap_or(cv)));
+            out.insert("cvPath".into(), json!(abs(cv)));
+        }
+    }
+    if let Some(c) = r.pointer("/files/cover").and_then(|v| v.as_str()) {
+        if c.starts_with("output/applications/") && !c.contains("..") && project_root().join(c).is_file() { out.insert("coverPath".into(), json!(abs(c))); }
+    }
+    if let Some(ready) = r.get("ready").and_then(|v| v.as_bool()) { out.insert("ready".into(), json!(ready)); }
+    out
+}
+// Drop the `kit: …` token from the notes shown in the UI (the drawer shows the files instead).
+fn strip_kit(notes: &str) -> String {
+    let Some(i) = notes.find("kit: ") else { return notes.to_string() };
+    let rest = &notes[i + 5..];
+    let end = rest.find(|c: char| c.is_whitespace() || c == '·' || c == '—').unwrap_or(rest.len());
+    let joined = format!("{}{}", &notes[..i], &rest[end..]);
+    joined.split('·').map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+// Change ONE row's status box in data/offers-master.md (the user sets "activa / contratado / rechazado…" from the
+// offers map). The row is found by company + url (the same fields read_offers returns), only its 3-char box is
+// rewritten — the rest of the line and the file stay byte-identical. Errors if the row is gone (the LM may have
+// rewritten the map meanwhile → the UI reloads).
+#[tauri::command]
+pub fn set_offer_status(company: String, url: String, status: String) -> Result<(), String> {
+    let glyph = glyph_of(&status).ok_or_else(|| format!("unknown status {status}"))?;
+    let path = project_root().join("data").join("offers-master.md");
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut done = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        if !done && status_of(t).is_some() {
+            let parts: Vec<&str> = t[5..].split(" — ").map(|s| s.trim()).collect();
+            let co = parts.first().map(|c| c.trim_matches('*').trim()).unwrap_or("");
+            let u = parts.iter().find(|p| p.starts_with("http")).copied().unwrap_or("");
+            if co == company && u == url {
+                let indent = &line[..line.len() - t.len()];
+                out.push_str(indent); out.push_str("- "); out.push_str(glyph); out.push_str(&t[5..]);
+                done = true; continue;
+            }
+        }
+        out.push_str(line);
+    }
+    if !done { return Err("offer not found in data/offers-master.md (the map changed — reload)".into()); }
+    std::fs::write(&path, out).map_err(|e| e.to_string())
 }
 
 // Parse the role/skill map the LM AGENT writes into `data/cv/base/gary-context.md` (buildContextMd in
@@ -236,7 +350,7 @@ pub fn set_onboarding(app: tauri::AppHandle, onboarding: Value) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::channel_of;
+    use super::{channel_of, status_of, strip_kit};
 
     #[test]
     fn web_resolves_only_from_its_section_header() {
@@ -244,5 +358,38 @@ mod tests {
         // a company page on any host never resolves to Web by URL (read_offers keeps the section instead)
         assert_eq!(channel_of("https://webflow.com/careers/123"), None);
         assert_eq!(channel_of("https://boards.greenhouse.io/acme/jobs/1"), Some("ATS"));
+        assert_eq!(channel_of("https://www.simplyhired.com/job/KEY1"), Some("Bolsas"));
+        assert_eq!(channel_of("https://www.elempleo.com/co/ofertas-trabajo/x-1"), Some("Bolsas"));
+        assert_eq!(channel_of("https://www.workingnomads.com/job/go/1/"), Some("Bolsas"));
+        assert_eq!(channel_of("## CANAL Bolsas — bolsas de empleo (API)"), Some("Bolsas"));
+        assert_eq!(channel_of("https://news.ycombinator.com/item?id=1"), Some("Bolsas"));
+        assert_eq!(channel_of("## CANAL ATS"), Some("ATS"));
+        // "Más conexiones" (2026-12-17): host or section header → the Conexiones name
+        assert_eq!(channel_of("https://torre.ai/post/AbC123xy-dev"), Some("Torre"));
+        assert_eq!(channel_of("https://www.occ.com.mx/empleo/oferta/19876543-dev/"), Some("OCC Mundial"));
+        assert_eq!(channel_of("https://www.stepstone.de/stellenangebote--Dev--12345678-inline.html"), Some("StepStone"));
+        assert_eq!(channel_of("## CANAL Welcome to the Jungle — beta"), Some("Welcome to the Jungle"));
+        assert_eq!(channel_of("https://www.magneto365.com/co/empleos/desarrollador-full-stack-ia-1142392"), Some("Magneto"));
+        assert_eq!(channel_of("https://www.tecoloco.co.cr/1135761/arquitecto-de-software.aspx"), Some("Tecoloco"));
+        assert_eq!(channel_of("https://www.chiletrabajos.cl/trabajo/analista-desarrollador-3944689"), Some("Chiletrabajos"));
+        assert_eq!(channel_of("## CANAL InfoJobs Brasil"), Some("InfoJobs Brasil"));
+        assert_eq!(channel_of("## CANAL InfoJobs"), Some("InfoJobs"));
+        assert_eq!(channel_of("https://www.linkedin.com/jobs/view/1/"), Some("LinkedIn"));
+    }
+
+    #[test]
+    fn status_boxes() {
+        assert_eq!(status_of("- [ ] **A** — r — https://x"), Some("pendiente"));
+        assert_eq!(status_of("- [x] **A**"), Some("aplicada"));
+        assert_eq!(status_of("- [>] **A**"), Some("activa"));
+        assert_eq!(status_of("- [+] **A**"), Some("contratado"));
+        assert_eq!(status_of("- [-] **A**"), Some("rechazado"));
+        assert_eq!(status_of("- [?] **A**"), None);
+    }
+
+    #[test]
+    fn kit_token_hidden_from_notes() {
+        assert_eq!(strip_kit("remote · kit: output/applications/acme-dev/ · cubre 4/5"), "remote · cubre 4/5");
+        assert_eq!(strip_kit("remote LATAM"), "remote LATAM");
     }
 }

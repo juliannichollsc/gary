@@ -1,6 +1,6 @@
 ---
 name: indeed-offers
-description: Indeed Colombia (co.indeed.com) as a source node in GARY's application network — source listings via anonymous WebFetch (page-1 only; Indeed is aggressively anti-bot), triage with the two-way-fit gate, then AUTO-FILL Indeed Apply ("Postúlate rápidamente") survivors to the review step with engines/indeed-apply.mjs over the logged-in automation Chrome (never sends). "Postularse en el sitio de la empresa" (external) postings are NOT auto-applied — they are kept as MANUAL for the user to apply by hand. Use when sourcing or applying to Indeed offers.
+description: Indeed as a source node in GARY's application network — source WITH THE USER'S SESSION, multi-country (engines/board-sweep.mjs --site indeed: the residence Indeed site + the opted-in big-market sites from the config, card modality gate, ≤30 views/run; Gmail Indeed links via --urls), triage with the two-way-fit gate, then AUTO-FILL Indeed Apply ("Postúlate rápidamente") survivors to the review step with engines/indeed-apply.mjs over the logged-in automation Chrome (never sends). "Postularse en el sitio de la empresa" (external) postings are NOT auto-applied — they are kept as MANUAL for the user to apply by hand. Use when sourcing or applying to Indeed offers.
 metadata:
   author: Julián Nicholls (@jnichollsc)
 ---
@@ -16,23 +16,64 @@ metadata:
 Indeed CO (https://co.indeed.com) is one website node in GARY's application network. Canonical
 candidate facts, hard rules, and the two-way-fit gate live in **`gary-job-search`** +
 **`docs/operating-rules.md`** + the **NotebookLM RAG** — this skill does NOT duplicate them; it
-documents only what is Indeed-specific. **Bottom line up front:** source page-1 results anonymously
-(WebFetch), triage, then **auto-fill Indeed Apply survivors to the review step** with
-`node engines/indeed-apply.mjs <jk…>` — the final "Enviar tu postulación" is the user's click.
+documents only what is Indeed-specific. **Bottom line up front (owner order 2026-12-16):** source WITH THE USER'S
+SESSION, multi-country — `node engines/board-sweep.mjs --site indeed --kw "<top 3–4 CV titles>" [--jd]` (see
+"SESSION SEARCH" below) + the Gmail alerts (`offer-reader` → `reader-indeed-pending.json` →
+`board-sweep --site indeed --urls <file>`) — triage, then **auto-fill Indeed Apply survivors to the review step** with
+`node engines/indeed-apply.mjs [--host <cc>.indeed.com] <jk…>` (the user's Indeed country site — `--host` or `indeedHost` in the generated `config/easyapply-filter.json`; full viewjob URLs need neither) — the final "Enviar tu postulación" is the user's click.
 
 ## What it is
 Indeed CO is the Colombian Indeed portal (Spanish, `hl=es_CO`). Huge volume of local + remote LATAM
 roles; aggregates both Indeed-native postings and scraped employer/ATS jobs.
 
+## SESSION SEARCH — multi-country, in the user's logged-in automation Chrome (owner order 2026-12-16)
+Why: the anonymous page-1 WebFetch below answered **403 Security Check** in the last sessions (2026-12-16 too → the day's
+`output/indeed-block.json`), and Indeed is far more than the Gmail alerts and more than one country. There is no free
+public search API (Publisher API closed). So `board-sweep.mjs --site indeed` rides the user's Indeed session (Conexiones →
+Indeed; logged out → `⏸ INDEED-LOGIN-NEEDED`, exit 6 — never logs in for the user):
+- **Countries from the generated config, nothing hardcoded:** the residence site (`indeedHost`, else the Indeed site of the
+  user's country in `locations`) searched country-wide, cards kept if REMOTE or in the user's `city` (when `workType`
+  accepts on-site/hybrid, 2 pages); + the user's REGION's country sites (Latin America → mx · ar · cl · pe) and each
+  opted-in big market (`market: true`: United States → www, Canada → ca, United Kingdom → uk, European Union → es · de ·
+  nl · ie) — remote cards only, 1 page (`l=Remote` on English sites). `--hosts` overrides everything.
+- **Maximum map, anti-block — ROTATION + DAILY BUDGET:** titles = `--kw`, else the CV titles ranked by LinkedIn's measured
+  traffic (top `indeedTopTitles` / `linkedinTopTitles`, default 4). Every title × site search is one rotation entry
+  (`output/board-sweep/indeed-rotation.json`): each run takes the least-recently-run first (never-run first; residence →
+  region → markets on ties) up to **30 views per run** and **60 views per day across every Indeed run**
+  (`output/board-sweep/indeed-budget.json`, `⏸ INDEED-DAILY-BUDGET`); the rest rotates to the next run/day, so the whole
+  map (e.g. 5 titles × 12 sites = 60 searches) is covered in ~2 days without bursts. Never chain runs to go faster.
+- **Recency:** Indeed's own `fromage=7` + the card's "Publicado hace N días" (older → dropped). **No `sc=0kf:attr(DSQF7)`
+  facet** (it emptied valid searches) — modality comes from the card text.
+- **Caps (Indeed is the most aggressive board):** ONE process, ONE tab · 8–15 s per results page · 45–90 s between
+  title×site searches · residence 2 pages, other sites 1 · **≤30 views per run, ≤60 per day** (results pages + JDs). Any 403 that doesn't clear, Cloudflare/"Security Check"/"verifica que eres humano",
+  405/423/429 → STOP, `output/board-sweep/indeed-block.json` AND `output/indeed-block.json` (indeed-apply stops too) → no
+  retry the same day.
+- **Output** `output/board-sweep/indeed-jobs.json`: `{title, company, location, posted, salary, jk, indeedApply}` →
+  the LM triages (two-way fit + region-lock: www/uk/ca "Remote" is often country-locked) → Indeed Apply survivors →
+  `indeed-apply.mjs <jk…>` (fills to review, the user sends); external ones → `apply: manual` rows.
+- `--urls <file>`: read the JDs of GIVEN offers (e.g. `output/gmail-harvest/reader-indeed-pending.json`) with the session.
+- Offline regression: `GARY_INDEED_FIXTURE=file://$PWD/engines/fixtures/indeed-search.html node engines/board-sweep.mjs
+  --site indeed --pages 1` from a scratch folder with its own config/output (no account touched). First LIVE run: ask
+  the user, ≤3 views, a day without an Indeed block.
+
+- **Decoys & dead pages (2026-12-17):** Indeed's results pages carry hidden DECOY cards (a copy of a real card with a
+  made-up id like `890abcdef0123456`) — the engine never maps hidden cards or synthetic ids, and never opens them (a bot
+  signal). A viewjob that answers "No podemos encontrar esta página"/expired is marked `gone` (not a JD, not triaged).
+  The JD is read after it hydrates (`#jobDescriptionText` or the block under "Descripción completa del empleo").
+  `--urls` reads the given offers first, then older rows still without a JD.
+- **Views for what pays (2026-12-17):** with `--jd`, ~⅔ of the run (≤20 views, `--jd-reserve N`) is kept for the JDs of
+  "Postúlate rápidamente" cards only (the auto-apply candidates); every other card stays a card-only row (`cardOnly`).
+  `--no-markets` (channel advisor "local-only") searches only the residence + region sites.
+
 ## Anti-bot / BLOCKS + mitigation (be honest — Indeed is one of the most aggressive)
-- **Page-1 WebFetch is the ONLY reliable read path.** Page 1 of a search IS anonymously readable via
-  WebFetch (the server-side fetcher gets HTML with job cards). Use that.
+- **(history) Page-1 WebFetch was the anonymous read path** — since 2026-12 it answers 403 Security Check; it is NOT the
+  sourcing method anymore (session search above). Never retry it after a 403.
 - **Pagination forces a sign-in wall.** `start=10` (page 2) 307-redirects to
   `secure.indeed.com/auth?...&branding=page-two-signin`. So anonymous sourcing is **page-1-only**; you
   cannot deep-paginate without a login, and login automation trips bot detection. Mitigation: get
   breadth by rotating `q=` and `l=`, NOT by paginating (see PAGINATION).
-- **Scraping Indeed over CDP trips CAPTCHA + Cloudflare fast** (*"verifica que eres humano"*) → never
-  source/paginate over CDP; WebFetch is the read tool. The ONE debug Chrome (`:9333`, from
+- **(prototype note, superseded 2026-12-16 by the owner)** *"Scraping Indeed over CDP trips CAPTCHA + Cloudflare fast"* —
+  that was fast, logged-out paging; the session search above keeps the tiny caps and stops at the FIRST challenge. The ONE debug Chrome (`:9333`, from
   `config/profile.yml → job_search.automation_browser`) is used ONLY by the paced apply engine
   (`engines/indeed-apply.mjs`, see AUTOMATION). The user's personal browser is OFF-LIMITS.
 - **429 / rate-limit + faceted-filter empties.** Avoid the `sc=0kf:attr(...)` faceted-filter params —

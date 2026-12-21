@@ -1316,8 +1316,70 @@ job_boards:
     enabled: true
     notes: "Remote board — public JSON API (latest postings, all categories)"
 
+  - name: Real Work From Anywhere
+    careers_url: https://www.realworkfromanywhere.com/rss.xml
+    provider: realworkfromanywhere
+    enabled: true
+    notes: "Remote AND hireable from any country (site rule) — public RSS, 1 request/run (~120 latest); fits users outside US/EU"
+
+  - name: Arbeitnow
+    careers_url: https://www.arbeitnow.com/api/job-board-api
+    provider: arbeitnow
+    remote_only: true
+    queries: []   # optional: the CANDIDATE's CV titles (filled by the LM) — empty = all remote postings
+    enabled: true
+    notes: "DE/EU + remote — free public API (300/page); ≤3 pages/run (max 5), stops at the first page past max_age_days; remote_only keeps remote:true; optional visa_sponsorship: true"
+
+  - name: HN Who is hiring
+    careers_url: https://news.ycombinator.com/submitted?id=whoishiring
+    provider: hnhiring
+    remote_only: true
+    enabled: true
+    notes: "Hacker News monthly 'Who is hiring?' thread (employers post directly) — public Algolia API, 2 requests/run, latest thread only; first line 'Company | Role | Location' parsed, ≤7-day gate on each comment's date"
+
+  - name: Reed
+    careers_url: https://www.reed.co.uk/api/1.0/search
+    provider: reed
+    remote: true
+    queries: []   # the CANDIDATE's CV titles (filled by the LM)
+    enabled: false
+    notes: "UK — official API, needs the USER's own free key (Settings → Claves de fuentes, id reed; docs/api-keys.md); ≤8 queries × 1 page (100)/run; no key → skipped"
+
   - name: Jobspresso
     careers_url: https://jobspresso.co/?feed=job_feed
     provider: jobspresso
     enabled: true
     notes: "Curated remote board — public RSS (WP Job Manager; optional &search_keywords=)"
+
+  # ── Keyword boards (no login, no key) — `queries` = the CANDIDATE's role titles, set by the LM from the ATS
+  #    session clone (runbook step 3), never hardcoded here. Empty queries → the provider refuses (listed in errors).
+
+  - name: SimplyHired
+    careers_url: https://www.simplyhired.com/search?l=remote&t=7&s=d
+    provider: simplyhired
+    queries: []
+    pages: 1
+    enabled: true
+    notes: "Aggregator (#1 by new postings) — public /search pages, results JSON; t=7 = ≤7 days. ≤8 queries × ≤2 pages, 8–15 s/page; 403/429/challenge → output/simplyhired-block.json (no retry today)"
+
+  - name: elempleo
+    careers_url: https://www.elempleo.com/co/ofertas-empleo/
+    provider: elempleo
+    modality: remoto   # the USER's accepted modality: remoto | hibrido | presencial — from their answers
+    city: ''           # on-site/hybrid: the user's city of residence (slug, e.g. bogota) — from their answers
+    queries: []        # keep EMPTY: maps the whole listing (role-agnostic); title_filter keeps the user's roles
+    max_pages: 25
+    enabled: false     # Colombia — set true when the user's country is CO (sources-for.mjs)
+    notes: "Colombia's board — public SEO listing /co/ofertas-empleo[/<city>]/modalidad-<m>[/<page>], newest first, walked until a card is >7 days (remote ≈ 6–8 pages). No login (applying needs the user's own account → apply: manual). 8–15 s/page; 403/429/no results markup → output/elempleo-block.json (no retry today)"
+
+  # ── Optional API-key boards — each USER registers their own free key (docs/api-keys.md → Settings → Claves de
+  #    fuentes → user-only file outside the project, read by the provider). No key → skipped silently. Keys NEVER go here.
+
+  - name: Jooble
+    careers_url: https://jooble.org/api/
+    provider: jooble
+    remote: true
+    queries: []
+    enabled: true
+    notes: "Official REST API (free key PER COUNTRY SITE — jooble.org = US; set the host to the user's key site, e.g. https://uk.jooble.org/api/). 100 requests/day → ≤8 queries/run. remote: true appends \"remote\" to each title (Jooble ignores location Remote); results are not date-sorted → the ≤7-day gate trims them"
+
