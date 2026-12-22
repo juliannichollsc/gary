@@ -23,7 +23,7 @@ const all = (k) => argv.flatMap((a, i) => (a === k && argv[i + 1] ? [argv[i + 1]
 const DRY = argv.includes('--dry-run');
 const MAP = process.env.GARY_OFFERS_FILE || 'data/offers-master.md';
 const MET = process.env.GARY_METRICS_FILE || 'data/metrics.md';
-export const SOURCES = ['LinkedIn', 'Gmail', 'Indeed', 'GetOnBoard', 'Himalayas', 'Computrabajo', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'ATS', 'Bolsas', 'Web'];
+export const SOURCES = ['LinkedIn', 'Gmail', 'Indeed', 'GetOnBoard', 'Himalayas', 'Computrabajo', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'ATS', 'Bolsas', 'Web', 'Web local'];
 const today = new Date().toLocaleDateString('sv');
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -53,6 +53,7 @@ export function sectionMatches(header, channel) {
   const h = fold(header), c = fold(channel);
   if (!h.startsWith('## ')) return false;
   if (c === 'linkedin') return /canal a\b|linkedin easyapply/.test(h);
+  if (c === 'web') return /canal web\b/.test(h) && !/canal web local\b/.test(h);   // 2026-12-21: `## CANAL Web local` is its own channel
   return h.includes(`canal ${c}`) || (h.includes('canal') && h.includes(c));
 }
 

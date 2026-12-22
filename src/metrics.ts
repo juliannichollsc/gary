@@ -10,10 +10,11 @@ import { invoke } from "@tauri-apps/api/core";
 // Fixed set of sources/websites (same order as data/metrics.md). "ATS" = jobs conseguidos por el scanner
 // zero-token (engines/scan.mjs) en tableros ATS de empresas; "Bolsas" = las bolsas de empleo que lee ese mismo scanner
 // (SimplyHired, Jooble, elempleo, tableros remotos…), separadas de los ATS desde 2026-12-17. "Web" = ofertas
-// en páginas de empresa halladas por la búsqueda web del propio LM del usuario, EN la sesión (source-web).
-export type Source = "LinkedIn" | "Gmail" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Bolsas" | "Web";
+// en páginas de empresa halladas por la búsqueda web del propio LM del usuario, EN la sesión (source-web). "Web local" =
+// postulaciones espontáneas por correo a empresas locales del área del usuario (source-web-local, 2026-12-21).
+export type Source = "LinkedIn" | "Gmail" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Bolsas" | "Web" | "Web local";
 
-export const SOURCES: Source[] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
+export const SOURCES: Source[] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web", "Web local"];
 
 // Columnas de métricas SEPARADAS por canal: las fijas (SOURCES) primero y, después, CUALQUIER otra clave `Nombre:N`
 // que traiga una fila (Torre, Wellfound, OCC, InfoJobs, SEEK… — cada conexión nueva es su propia columna, nunca

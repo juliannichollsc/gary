@@ -21,7 +21,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--surface);
+  background: var(--sidebar-bg); /* se funde con la sidebar (estilo Claude Desktop) */
   border-bottom: 1px solid var(--border);
   color: var(--text);
   user-select: none;
@@ -56,10 +56,10 @@
   flex: 0 0 auto;
 }
 .titlebar__word {
-  font-family: var(--font-brand);
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.04em;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: 0;
   color: var(--text);
 }
 

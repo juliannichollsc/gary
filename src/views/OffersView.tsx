@@ -27,7 +27,7 @@ const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in 
 // TODO(spec 07): this in-file mock is DERIVED from data/offers-master.md example rows so the view renders
 // realistically offline. It will be replaced by the Rust `run_engine` / offers-master.md parser, which
 // must emit this exact shape (company-deduped, 0–5 two-way-fit score, [ ]/[x]/[~] status). Candidate-agnostic.
-export type Channel = "Gmail" | "LinkedIn" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Bolsas" | "Web";
+export type Channel = "Gmail" | "LinkedIn" | "Indeed" | "GetOnBoard" | "Himalayas" | "Computrabajo" | "Dice" | "Hireline" | "Glassdoor" | "Dover" | "ATS" | "Bolsas" | "Web" | "Web local";
 
 export interface Offer {
   id: string;
@@ -62,15 +62,17 @@ export const setOfferStatus = (o: Offer, status: OfferStatus) =>
 // "ATS" = ofertas del scanner zero-token (engines/scan.mjs) en tableros ATS de empresas; "Bolsas" = las bolsas de empleo
 // que lee ese mismo scanner (SimplyHired, Jooble, elempleo, tableros remotos), separadas de los ATS (2026-12-17).
 // "Web" = páginas de empresa halladas por la búsqueda web del LM en la sesión (skill source-web, sin bots).
-const CHANNELS: Channel[] = ["Gmail", "LinkedIn", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
+// "Web local" = postulaciones espontáneas por correo a empresas locales (skill source-web-local): enviadas = [x], borradores = [ ].
+const CHANNELS: Channel[] = ["Gmail", "LinkedIn", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web", "Web local"];
 
 
 // ---------- Detalle por oferta (drawer lateral) ----------
 // El CV tailored que GARY crea (nombre + variante + ubicación) y la descripción del rol / resumen del CV
-// para ese ATS, con la acción principal ("Preparar aplicación") a mano.
-function OfferDrawer({ offer: o, onClose, onPrepare, onPrepareInterview, onRegenerate, onOpen, onStatus }: {
+// para ese ATS, con la acción principal ("Preparar aplicación") a mano. Lo reusa el Chat como panel lateral
+// (estilo artifact) mientras el agente trabaja esa oferta; allí no hay "Regenerar" (`onRegenerate` opcional).
+export function OfferDrawer({ offer: o, onClose, onPrepare, onPrepareInterview, onRegenerate, onOpen, onStatus }: {
   offer: Offer; onClose: () => void; onPrepare: (o: Offer) => void; onPrepareInterview?: (o: Offer) => void;
-  onRegenerate: (o: Offer) => void; onOpen: (path: string) => void; onStatus: (o: Offer, s: OfferStatus) => void;
+  onRegenerate?: (o: Offer) => void; onOpen: (path: string) => void; onStatus: (o: Offer, s: OfferStatus) => void;
 }) {
   const t = useT();
   const ref = useRef<HTMLElement>(null);
@@ -129,7 +131,7 @@ function OfferDrawer({ offer: o, onClose, onPrepare, onPrepareInterview, onRegen
             <div className="offerdrawer__actions">
               <Button variant="ghost" size="sm" disabled={!o.cvPath} onClick={() => o.cvPath && onOpen(o.cvPath)}>{t("of.detail.viewpdf")}</Button>
               {o.coverPath && <Button variant="ghost" size="sm" onClick={() => onOpen(o.coverPath!)}>{t("of.detail.viewcover")}</Button>}
-              <Button variant="ghost" size="sm" onClick={() => onRegenerate(o)}>{t("of.detail.regen")}</Button>
+              {onRegenerate && <Button variant="ghost" size="sm" onClick={() => onRegenerate(o)}>{t("of.detail.regen")}</Button>}
             </div>
             {o.kitReady !== undefined && o.kitReady !== null && (
               <p className={`offerdrawer__text ${o.kitReady ? "" : "offerdrawer__text--warn"}`}>{t(o.kitReady ? "of.detail.kit.ok" : "of.detail.kit.fix")}</p>

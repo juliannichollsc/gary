@@ -17,17 +17,20 @@
     LLM de búsqueda (solo engines + trabajo de repo), `tokens=0`. Solo se instrumenta lo medible; si el
     main-loop no está instrumentado y solo hizo trabajo de repo, no se imputa al hunt.
   - Sourcing recency: por defecto el hunt filtra ofertas de la última semana (ventana configurable).
-  - SOURCES (fixed set, one column each): LinkedIn · Gmail · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover · ATS · Bolsas · Web.
+  - SOURCES (fixed set, one column each): LinkedIn · Gmail · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover · ATS · Bolsas · Web · Web local.
     (`ATS` = jobs del scanner zero-token `engines/scan.mjs` en tableros ATS de EMPRESAS (Greenhouse/Lever/Ashby/…), aparte
     de las conexiones WebFetch/CDP. `Bolsas` = las BOLSAS DE EMPLEO que lee ese mismo scanner — SimplyHired / Jooble /
     elempleo / tableros remotos (Working Nomads, Remotive, Real Work From Anywhere…) — separadas de los ATS desde
     2026-12-17. Filas viejas sin `Bolsas` se leen con 0.)
     (`Web` = ofertas en las PÁGINAS DE LAS EMPRESAS halladas por la búsqueda web del propio LM del usuario, EN la
     sesión — skill `source-web`, sin bots; sus tokens SÍ cuentan en `tokens` porque es trabajo LLM de búsqueda.)
+    (`Web local` = postulaciones espontáneas por correo a empresas LOCALES del área del usuario — skill `source-web-local`,
+    2026-12-21: cuenta las empresas contactadas en la sesión (enviados + borradores); sus tokens de investigación y redacción
+    SÍ cuentan en `tokens`. Filas viejas sin `Web local` se leen con 0.)
     A source with 0 real jobs still lists 0 (keeps every row parseable with the same shape).
   - NEW CONNECTIONS = THEIR OWN COLUMN ("separar métricas", 2026-12-17): any channel outside the fixed set (Torre,
     Wellfound, Welcome to the Jungle, OCC, Bumeran, Catho, InfoJobs, StepStone, SEEK, Naukri, ZipRecruiter, …) is
-    appended as an extra `Nombre:N` key AFTER `Web` — never folded into Bolsas/ATS/another column. The fixed columns
+    appended as an extra `Nombre:N` key AFTER `Web local` — never folded into Bolsas/ATS/another column. The fixed columns
     keep their order; extra columns keep the order they first appeared in. `engines/merge-offers.mjs` writes them
     (`--add Torre=2` or a row with `"channel": "Torre"`), Rust `read_metrics` and the Metrics view read them, and
     the invariants below count EVERY key (fixed + extra).
@@ -39,9 +42,9 @@
     an HTML comment ABOVE the row noting "STOPPED — <what didn't run> — expected ~<projection>" (comments
     don't break the parser; the projection detail lives in data/offers-master.md).
   - Row format (single line, ` — ` separated; per-source is `Fuente:N` comma-joined, fixed order):
-      - {YYYY-MM-DDThh:mm} — {model} — tokens={T} — total={N} — real={M} — LinkedIn:a, Gmail:b, Indeed:c, GetOnBoard:d, Himalayas:e, Computrabajo:f, Dice:h, Hireline:i, Glassdoor:j, Dover:k, ATS:g, Bolsas:b, Web:w[, Extra:n …]
+      - {YYYY-MM-DDThh:mm} — {model} — tokens={T} — total={N} — real={M} — LinkedIn:a, Gmail:b, Indeed:c, GetOnBoard:d, Himalayas:e, Computrabajo:f, Dice:h, Hireline:i, Glassdoor:j, Dover:k, ATS:g, Bolsas:b, Web:w, Web local:l[, Extra:n …]
     Ejemplo (NO lo dejes aquí; solo referencia de formato):
-      - 2026-07-04T14:20 — claude-opus-4-8 — tokens=48210 — total=128 — real=41 — LinkedIn:18, Gmail:9, Indeed:1, GetOnBoard:7, Himalayas:5, Computrabajo:1, Dice:0, Hireline:0, Glassdoor:0, Dover:0, ATS:0, Bolsas:0, Web:0
+      - 2026-07-04T14:20 — claude-opus-4-8 — tokens=48210 — total=128 — real=41 — LinkedIn:18, Gmail:9, Indeed:1, GetOnBoard:7, Himalayas:5, Computrabajo:1, Dice:0, Hireline:0, Glassdoor:0, Dover:0, ATS:0, Bolsas:0, Web:0, Web local:0
   - A Rust command `read_metrics` (spec 07) parses "## Hunts" into `MetricsData`. Until it exists, the UI
     falls back to an EMPTY state (arranca de 0).
 -->

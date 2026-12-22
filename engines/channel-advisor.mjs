@@ -26,7 +26,7 @@ const OUT = `${DIR}/advice-${today}.json`;
 const read = (f) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
 
 // Channels the runner knows (metrics column → runner step ids). ATS and Bolsas = 0-token APIs, kept apart.
-const CHANNELS = ['LinkedIn', 'Gmail', 'Indeed', 'GetOnBoard', 'Himalayas', 'Computrabajo', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'ATS', 'Bolsas', 'Web'];
+const CHANNELS = ['LinkedIn', 'Gmail', 'Indeed', 'GetOnBoard', 'Himalayas', 'Computrabajo', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'ATS', 'Bolsas', 'Web', 'Web local'];
 const SESSION = new Set(['LinkedIn', 'Indeed', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'Computrabajo', 'GetOnBoard', 'Himalayas']);
 const ZERO_TOKEN = new Set(['ATS', 'Bolsas']);
 const STEPS = { LinkedIn: ['linkedin', 'linkedin-cards', 'linkedin-urls'], Gmail: ['gmail', 'gmail-reader'], Indeed: ['indeed', 'indeed-gmail'],
@@ -83,7 +83,7 @@ const daysSince = (d) => (d ? Math.floor((Date.parse(today) - Date.parse(d)) / 8
 // 4. verdicts
 const advice = {};
 for (const c of CHANNELS) {
-  if (c === 'Web') { advice[c] = { verdict: 'run', due: true, why: 'in the session, foreground — never in the runner' }; continue; }
+  if (c === 'Web' || c === 'Web local') { advice[c] = { verdict: 'run', due: true, why: 'in the session, foreground — never in the runner' }; continue; }
   const series = recent.map((r) => r.by[c]).filter((v) => v !== undefined);
   const last4 = series.slice(-4), avg4 = last4.length ? last4.reduce((a, b) => a + b, 0) / last4.length : null;
   let zeroStreak = 0; for (const v of [...series].reverse()) { if (v === 0) zeroStreak++; else break; }

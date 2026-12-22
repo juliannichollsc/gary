@@ -1,9 +1,10 @@
 // GARY 🐾 — React entry. Mounts the app shell; the Chat view owns the embedded terminal (PTY bridge).
+import "./pty"; // primero: cierra las terminales huérfanas de una carga anterior del webview
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@xterm/xterm/css/xterm.css";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/source-serif-4";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/app.css";

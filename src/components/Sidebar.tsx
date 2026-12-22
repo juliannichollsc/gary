@@ -1,28 +1,48 @@
-// GARY 🐾 — Sidebar (components.md §C, gary.pen prompt 1/2). Deliberately quiet: search trigger, nav,
-// connections (collapsed to a one-line summary by default) and the theme switch. The brand lives in the
-// Titlebar (not repeated here). Only rendered once onboarding is complete; the user can hide it (Titlebar
+// GARY 🐾 — Sidebar (components.md §C; rediseño estilo Claude Desktop 2026-12-22). Deliberately quiet:
+// "+ Nueva búsqueda" + search trigger, a short nav (Ajustes moved to the footer), "Recientes" built from REAL
+// data (the hunts logged in data/metrics.md + the active processes [>] of the offers map — nothing invented)
+// and, in the footer, Conexiones as ONE summary chip that opens the full list in a popover. The brand lives in
+// the Titlebar (not repeated here). Only rendered once onboarding is complete; the user can hide it (Titlebar
 // button / Ctrl+B) — the slide is animated by SidebarDock in App.tsx. The active nav item is marked by ONE
 // shared pill that slides between items (design-system §5 "nav switch").
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
-import { MessageSquare, Map, Briefcase, Sparkles, BarChart, Settings, Sun, Moon, Loader, Check, ChevronDown, ChevronRight, Search } from "../icons";
+import { invoke } from "@tauri-apps/api/core";
+import { MessageSquare, Map, Briefcase, Sparkles, BarChart, Settings, Sun, Moon, Loader, Check, Search, Plus, Globe, X } from "../icons";
 import { StatusDot } from "./ui";
 import { openInBrowser, checkSiteLogin, startBrowser, browserStatus, loadSettings, DEFAULTS, type BrowserId } from "../settings";
+import { loadMetrics, type Hunt } from "../metrics";
+import type { Offer } from "../views/OffersView";
+import { useReloadOnFocus } from "../hooks";
 import { useToast } from "../toast";
-import { useT } from "../i18n";
+import { useT, useLang, type Lang } from "../i18n";
 import type { Theme } from "../theme";
 
 export type ViewId = "chat" | "offers" | "interviews" | "onboarding" | "metrics" | "settings";
 
-// Locked nav order (SESSION-CONTEXT): Chat → Offers → Interviews → Onboarding → Metrics → Settings. Labels are i18n keys.
+// Un chat = una terminal (sesión PTY propia). `title` = lo primero que se le pidió; `agent` = el CLI detectado.
+export type ChatMeta = { key: number; title: string | null; agent: string | null; autoStart: boolean };
+export const MAX_CHATS = 3; // mismo tope que MAX_SESSIONS en src-tauri/src/main.rs
+
+// Locked nav order (SESSION-CONTEXT): Chat → Offers → Interviews → Onboarding → Metrics; Settings lives in the
+// footer (Claude Desktop pattern) but keeps its place in the command palette. Labels are i18n keys.
 const NAV: { id: ViewId; key: string; icon: ReactNode }[] = [
   { id: "chat", key: "nav.chat", icon: <MessageSquare /> },
   { id: "offers", key: "nav.offers", icon: <Map /> },
   { id: "interviews", key: "nav.interviews", icon: <Briefcase /> },
   { id: "onboarding", key: "nav.onboarding", icon: <Sparkles /> },
   { id: "metrics", key: "nav.metrics", icon: <BarChart /> },
-  { id: "settings", key: "nav.settings", icon: <Settings /> },
 ];
+
+// Abrir el popover de Conexiones desde otra vista (tarjeta de evento del chat "inicia sesión en …").
+export const OPEN_CONNS_EVENT = "gary:open-conns";
+
+const LOCALES: Record<Lang, string> = { en: "en-US", es: "es", pt: "pt-BR", de: "de-DE", zh: "zh-CN" };
+const shortDate = (iso: string, lang: Lang) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : d.toLocaleDateString(LOCALES[lang], { day: "numeric", month: "short" });
+};
+const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 // Sitios mapeados + su URL de login. Flujo (sin polling): Conectar (abre la URL) → pending (botón
 // "Verificar sesión") → al pulsarlo valida UNA vez → checking → connected / pending.
@@ -80,7 +100,6 @@ const GROUPS: { id: ConnGroup; key: string }[] = [
   { id: "apac", key: "conns.g.apac" },
 ];
 
-const LS_CONNS_OPEN = "gary-conns-open";
 const LS_CONNS_GROUPS = "gary-conns-groups";
 // Extra connections the user pressed "Conectar" on: only those join "Verificar todas" (check-login opens a tab when a
 // site has none — verifying 16 untouched boards would open 16 sites the user never chose).
@@ -92,8 +111,6 @@ const readGroups = (): Partial<Record<ConnGroup, boolean>> => {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Partial<Record<ConnGroup, boolean>>) : { global: true };
 };
 const readUsed = (): string[] => { const v = readJson<unknown>(LS_CONNS_USED, []); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; };
-// Plegada por defecto: la sección sólo muestra el resumen (n/total + puntos) hasta que el usuario la abre.
-const readOpen = () => { try { return localStorage.getItem(LS_CONNS_OPEN) === "1"; } catch { return false; } };
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -124,16 +141,21 @@ function ConnectionRow({ c, onConnect, onVerify }: { c: Conn; onConnect: () => v
 }
 
 export function Sidebar({
-  view, onNavigate, theme, onToggleTheme, onOpenPalette,
+  view, onNavigate, theme, onToggleTheme, onOpenPalette, onNewSearch, onOpenHunt, canNewSearch = true,
+  chats = [], activeChat, onOpenChat, onCloseChat,
 }: {
   view: ViewId; onNavigate: (v: ViewId) => void; theme: Theme; onToggleTheme: () => void;
-  onOpenPalette: () => void;
+  onOpenPalette: () => void; onNewSearch: () => void; onOpenHunt: (date: string) => void; canNewSearch?: boolean;
+  chats?: ChatMeta[]; activeChat?: number; onOpenChat?: (key: number) => void; onCloseChat?: (key: number) => void;
 }) {
   const t = useT();
+  const lang = useLang();
   const toast = useToast();
   const [conns, setConns] = useState<Conn[]>(() => [...INITIAL_CONNS, ...MORE_CONNS]);
   const [verifyingAll, setVerifyingAll] = useState(false);
-  const [open, setOpen] = useState(readOpen);
+  // Popover de Conexiones: arranca cerrado (el resumen del chip basta); se abre desde el chip o OPEN_CONNS_EVENT.
+  const [open, setOpen] = useState(false);
+  const connsRef = useRef<HTMLDivElement>(null);
   const [groups, setGroups] = useState(readGroups);
   const [used, setUsed] = useState<string[]>(readUsed);
   // Navegador/puerto configurados (para poder iniciar :9333 si está cerrado).
@@ -142,10 +164,41 @@ export function Sidebar({
 
   useEffect(() => { loadSettings().then((s) => { setBrowser(s.browser); setPort(s.browserPort); }); }, []);
 
-  const toggleOpen = () => setOpen((o) => {
-    try { localStorage.setItem(LS_CONNS_OPEN, o ? "0" : "1"); } catch { /* storage bloqueado: sólo en memoria */ }
-    return !o;
-  });
+  // Recientes + contador de Ofertas, desde los MISMOS archivos que leen las vistas (recarga al recuperar foco:
+  // el agente pudo registrar un hunt o mergear ofertas mientras tanto).
+  const [hunts, setHunts] = useState<Hunt[]>([]);
+  const [offers, setOffers] = useState<Offer[]>([]);
+  const loadSide = useCallback(() => {
+    loadMetrics().then((m) => setHunts(m.hunts)).catch(() => setHunts([]));
+    if (inTauri()) invoke<Offer[]>("read_offers").then((o) => setOffers(o ?? [])).catch(() => setOffers([]));
+  }, []);
+  useReloadOnFocus(loadSide);
+  useEffect(() => { loadSide(); }, [view, loadSide]);
+  // Cerrar un chat mata su agente → doble clic: la X pasa a "¿Cerrar?" y sólo el segundo clic cierra.
+  const [confirmClose, setConfirmClose] = useState<number | null>(null);
+  useEffect(() => { if (confirmClose === null) return; const id = window.setTimeout(() => setConfirmClose(null), 3500); return () => clearTimeout(id); }, [confirmClose]);
+  const agentLabel = (a: string | null) => (a ? a[0].toUpperCase() + a.slice(1) : t("sb.chat.noagent"));
+
+  const toApply = offers.filter((o) => o.status === "pendiente" && o.score >= 4).length;
+  const recentHunts = [...hunts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+  const activeOffers = offers.filter((o) => o.status === "activa").slice(0, 3);
+
+  // Popover: Esc o clic fuera lo cierran; otra vista puede pedir abrirlo (OPEN_CONNS_EVENT).
+  useEffect(() => {
+    const openIt = () => setOpen(true);
+    window.addEventListener(OPEN_CONNS_EVENT, openIt);
+    return () => window.removeEventListener(OPEN_CONNS_EVENT, openIt);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!connsRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
+  const toggleOpen = () => setOpen((o) => !o);
 
   const toggleGroup = (g: ConnGroup) => setGroups((gs) => {
     const next = { ...gs, [g]: !gs[g] };
@@ -253,12 +306,19 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
-      <button className="sidebar__search" onClick={onOpenPalette} aria-keyshortcuts="Control+K"
-              aria-label={t("palette.trigger")} data-tip={`${t("palette.trigger")} · Ctrl K`}>
-        <Search width={15} height={15} aria-hidden />
-        <span className="sidebar__search-label">{t("palette.trigger")}</span>
-        <kbd className="kbd">Ctrl K</kbd>
-      </button>
+      <div className="sidebar__top">
+        <button className="sidebar__new" onClick={onNewSearch} data-tip={t("sb.new")} aria-disabled={!canNewSearch}
+                title={canNewSearch ? undefined : t("sb.chat.max").replace("{n}", String(MAX_CHATS))}>
+          <span className="sidebar__newicon" aria-hidden><Plus width={14} height={14} /></span>
+          <span className="sidebar__label">{t("sb.new")}</span>
+        </button>
+        <button className="sidebar__search" onClick={onOpenPalette} aria-keyshortcuts="Control+K"
+                aria-label={t("palette.trigger")} data-tip={`${t("palette.trigger")} · Ctrl K`}>
+          <Search width={16} height={16} aria-hidden />
+          <span className="sidebar__search-label">{t("sb.search")}</span>
+          <kbd className="kbd">Ctrl K</kbd>
+        </button>
+      </div>
 
       <nav className="nav" aria-label={t("nav.label")} ref={navRef}>
         <span className="nav__pill" ref={pillRef} aria-hidden />
@@ -272,72 +332,135 @@ export function Sidebar({
           >
             {n.icon}
             <span>{t(n.key)}</span>
+            {n.id === "offers" && toApply > 0 && (
+              <span className="navitem__badge" title={t("sb.toApply").replace("{n}", String(toApply))}>
+                {toApply}<span className="sr-only"> — {t("sb.toApply").replace("{n}", String(toApply))}</span>
+              </span>
+            )}
           </button>
         ))}
       </nav>
 
       <div className="sidebar__scroll">
-        <div className="conns">
-          <div className="conns__head">
-            <button className="conns__toggle" onClick={toggleOpen} aria-expanded={open} aria-controls="conns-list">
-              {open ? <ChevronDown width={14} height={14} aria-hidden /> : <ChevronRight width={14} height={14} aria-hidden />}
-              <span className="conns__label">{t("conns.title")}</span>
-              {/* Resumen de un vistazo: un punto por sitio (lleno = conectado) + n/total */}
-              <span className="conns__dots" aria-hidden>
-                {summary.map((c) => <span key={c.site} className={`conns__dot conns__dot--${c.status}`} />)}
-              </span>
-              <span className="sr-only">
-                {t("conns.count").replace("{n}", String(connected)).replace("{total}", String(summary.length))}
-              </span>
-            </button>
-            <button className="conns__verify" onClick={verifyAll} disabled={verifyingAll}
-                    title={t("conns.verifyAll")} aria-label={t("conns.verifyAll")}>
-              {verifyingAll && <Loader width={12} height={12} />}
-              <span>{t("conns.verify")}</span>
-            </button>
-          </div>
-
-          {open && (
-            <div className="conns__list" id="conns-list">
-              <p className="conns__sub" id="conns-main-h">{t("conns.main")}</p>
-              <div className="conns__rows" role="group" aria-labelledby="conns-main-h">
-                {conns.filter((c) => !c.group).map(row)}
-              </div>
-              <p className="conns__sub" id="conns-more-h">{t("conns.more")}</p>
-              <div className="conns__groups" role="group" aria-labelledby="conns-more-h">
-                {GROUPS.map((g) => {
-                  const items = conns.filter((c) => c.group === g.id);
-                  const n = items.filter((c) => c.status === "connected").length;
-                  const gOpen = !!groups[g.id];
-                  return (
-                    <div className="conns__group" key={g.id}>
-                      <button className="conns__gtoggle" onClick={() => toggleGroup(g.id)}
-                              aria-expanded={gOpen} aria-controls={`conns-g-${g.id}`}>
-                        <span className="conns__pm" aria-hidden>{gOpen ? "\u2212" : "+"}</span>
-                        <span className="conns__glabel">{t(g.key)}</span>
-                        <span className="conns__gcount">
-                          {t("conns.groupCount").replace("{n}", String(n)).replace("{total}", String(items.length))}
-                        </span>
-                      </button>
-                      <div className="conns__rows conns__rows--nested" id={`conns-g-${g.id}`} role="group"
-                           aria-label={t(g.key)} hidden={!gOpen}>
-                        {items.map(row)}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        {chats.length > 0 && (
+          <section className="recents" aria-labelledby="recents-chats-h">
+            <h2 className="recents__head" id="recents-chats-h">
+              {t("sb.chats")} <span className="recents__count" title={t("sb.chat.max").replace("{n}", String(MAX_CHATS))}>{chats.length}/{MAX_CHATS}</span>
+            </h2>
+            {chats.map((c, i) => {
+              const current = view === "chat" && c.key === activeChat;
+              return (
+                <div key={c.key} className={`chatrow ${current ? "chatrow--current" : ""}`}>
+                  <button className="recents__item chatrow__open" onClick={() => onOpenChat?.(c.key)}
+                          aria-current={current ? "page" : undefined} title={c.title ?? undefined}>
+                    <span className="recents__text">{c.title ?? t("sb.chat.untitled").replace("{n}", String(i + 1))}</span>
+                    <span className="recents__meta">{agentLabel(c.agent)}</span>
+                  </button>
+                  <button className={`chatrow__close ${confirmClose === c.key ? "chatrow__close--confirm" : ""}`}
+                          onClick={() => { if (confirmClose === c.key) { setConfirmClose(null); onCloseChat?.(c.key); } else setConfirmClose(c.key); }}
+                          aria-label={`${t("sb.chat.close")} · ${c.title ?? t("sb.chat.untitled").replace("{n}", String(i + 1))}`}>
+                    {confirmClose === c.key ? t("sb.chat.confirm") : <X width={13} height={13} />}
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        )}
+        {activeOffers.length > 0 && (
+          <section className="recents" aria-labelledby="recents-active-h">
+            <h2 className="recents__head" id="recents-active-h">{t("sb.active")}</h2>
+            {activeOffers.map((o) => (
+              <button key={o.id} className="recents__item" onClick={() => onNavigate("interviews")} title={`${o.company} — ${o.role}`}>
+                <span className="recents__text">{o.company} — {o.role}</span>
+              </button>
+            ))}
+          </section>
+        )}
+        {recentHunts.length > 0 && (
+          <section className="recents" aria-labelledby="recents-hunts-h">
+            <h2 className="recents__head" id="recents-hunts-h">{t("sb.recent")}</h2>
+            {recentHunts.map((h) => (
+              <button key={h.date} className="recents__item" onClick={() => onOpenHunt(h.date)}>
+                <span className="recents__text">{t("sb.hunt").replace("{date}", shortDate(h.date, lang))}</span>
+                <span className="recents__meta">{t("sb.hunt.real").replace("{n}", String(h.real))}</span>
+              </button>
+            ))}
+          </section>
+        )}
       </div>
 
       <div className="sidebar__footer">
-        <button className="themetoggle" onClick={onToggleTheme}
-                aria-label={theme === "dark" ? t("theme.toLight") : t("theme.toDark")}>
-          <span className={theme === "dark" ? "themetoggle__on" : ""}><Moon width={15} height={15} /></span>
-          <span className={theme === "light" ? "themetoggle__on" : ""}><Sun width={15} height={15} /></span>
-        </button>
+        <div className="connsdock" ref={connsRef}>
+          {open && (
+            <div className="conns conns--pop" id="conns-list" role="dialog" aria-label={t("conns.title")}>
+              <div className="conns__head">
+                <span className="conns__label">{t("conns.title")}</span>
+                <button className="conns__verify" onClick={verifyAll} disabled={verifyingAll}
+                        title={t("conns.verifyAll")} aria-label={t("conns.verifyAll")}>
+                  {verifyingAll && <Loader width={12} height={12} />}
+                  <span>{t("conns.verify")}</span>
+                </button>
+                <button className="conns__close" onClick={() => setOpen(false)} aria-label={t("common.close")}>
+                  <X width={14} height={14} />
+                </button>
+              </div>
+              <div className="conns__list">
+                <p className="conns__sub" id="conns-main-h">{t("conns.main")}</p>
+                <div className="conns__rows" role="group" aria-labelledby="conns-main-h">
+                  {conns.filter((c) => !c.group).map(row)}
+                </div>
+                <p className="conns__sub" id="conns-more-h">{t("conns.more")}</p>
+                <div className="conns__groups" role="group" aria-labelledby="conns-more-h">
+                  {GROUPS.map((g) => {
+                    const items = conns.filter((c) => c.group === g.id);
+                    const n = items.filter((c) => c.status === "connected").length;
+                    const gOpen = !!groups[g.id];
+                    return (
+                      <div className="conns__group" key={g.id}>
+                        <button className="conns__gtoggle" onClick={() => toggleGroup(g.id)}
+                                aria-expanded={gOpen} aria-controls={`conns-g-${g.id}`}>
+                          <span className="conns__pm" aria-hidden>{gOpen ? "\u2212" : "+"}</span>
+                          <span className="conns__glabel">{t(g.key)}</span>
+                          <span className="conns__gcount">
+                            {t("conns.groupCount").replace("{n}", String(n)).replace("{total}", String(items.length))}
+                          </span>
+                        </button>
+                        <div className="conns__rows conns__rows--nested" id={`conns-g-${g.id}`} role="group"
+                             aria-label={t(g.key)} hidden={!gOpen}>
+                          {items.map(row)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+          <button className={`connschip ${open ? "connschip--open" : ""}`} onClick={toggleOpen}
+                  aria-expanded={open} aria-controls="conns-list" data-tip={t("conns.title")}>
+            <Globe width={16} height={16} aria-hidden />
+            <span className="sidebar__label">{t("conns.title")}</span>
+            <span className="connschip__sum">
+              <StatusDot status={connected > 0 ? "success" : "warning"} />
+              <span className="connschip__count">{t("sb.connsCount").replace("{n}", String(connected)).replace("{total}", String(summary.length))}</span>
+            </span>
+            <span className="sr-only">{t("conns.count").replace("{n}", String(connected)).replace("{total}", String(summary.length))}</span>
+          </button>
+        </div>
+
+        <div className="sidebar__footrow">
+          <button className={`navitem sidebar__settings ${view === "settings" ? "navitem--current" : ""}`}
+                  aria-current={view === "settings" ? "page" : undefined}
+                  onClick={() => onNavigate("settings")} data-tip={t("nav.settings")}>
+            <Settings />
+            <span>{t("nav.settings")}</span>
+          </button>
+          <button className="themetoggle" onClick={onToggleTheme}
+                  aria-label={theme === "dark" ? t("theme.toLight") : t("theme.toDark")}>
+            <span className={theme === "dark" ? "themetoggle__on" : ""}><Moon width={15} height={15} /></span>
+            <span className={theme === "light" ? "themetoggle__on" : ""}><Sun width={15} height={15} /></span>
+          </button>
+        </div>
       </div>
     </aside>
   );

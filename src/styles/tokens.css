@@ -6,24 +6,30 @@
    offline — no Google Fonts request, no fallback flash at boot. */
 
 :root {
+  /* Rediseño 2026-12-22 (estilo Claude Desktop): neutros cálidos DESATURADOS (gris piedra, no marrón) y el ámbar de
+     GARY como ÚNICO acento. Sobre ámbar siempre va tinta oscura (--accent-on) → AA en ambos temas. */
   /* Accent — warm amber kept in both themes */
   --accent: #ce812d;
   --accent-hover: #dea152;
   --accent-pressed: #b86d1b;
-  --accent-soft: rgba(206, 129, 45, 0.18);
-  --accent-on: #140d09;
+  --accent-soft: rgba(206, 129, 45, 0.16);
+  --accent-on: #141413;
+  --accent-text: #dea152;   /* ámbar usado como TEXTO/enlace (≥4.5:1 sobre --bg); los rellenos usan --accent */
 
-  /* Warm dark neutrals derived from the brand browns */
-  --bg: #120d0c;
-  --surface: #1b1412;
-  --surface-2: #241a17;
-  --surface-3: #31211b;
-  --border: #3a2a23;        /* hairlines: cálido pero menos saturado → menos "marco" en cada superficie */
-  --border-strong: #6a3b28;
-  --text: #f3f3f3;
-  --text-secondary: #d6c5bd;
-  --text-muted: #a0a09f;
-  --text-on-accent: #140d09;
+  /* Warm stone neutrals */
+  --bg: #262624;            /* lienzo principal (chat, vistas) */
+  --sidebar-bg: #1f1e1d;    /* sidebar + titlebar: un paso más hondo que el lienzo */
+  --surface: #2b2a27;       /* tarjetas, paneles, drawers */
+  --surface-2: #30302e;     /* elevado: composer, modal, popover, inputs */
+  --surface-3: #3a3936;     /* hover, bloques de código */
+  --composer-bg: #30302e;
+  --nav-active: #30302e;    /* ítem activo de la sidebar (pastilla neutra, sin ámbar) */
+  --border: #363532;        /* hairlines: la separación viene primero del espacio */
+  --border-strong: #4a4945;
+  --text: #faf9f5;
+  --text-secondary: #c2c0b6;
+  --text-muted: #9c9a92;
+  --text-on-accent: #141413;
 
   /* Semantic status (always paired with icon/text) */
   --success: #79c27a;
@@ -32,12 +38,13 @@
   --warning-soft: rgba(206, 129, 45, 0.16);
   --danger: #e17e67;
   --danger-soft: rgba(225, 126, 103, 0.16);
-  --info: #d7b08a;
-  --info-soft: rgba(215, 176, 138, 0.16);
+  --info: #c9b8a0;
+  --info-soft: rgba(201, 184, 160, 0.16);
 
-  /* Typography */
+  /* Typography — serif = la voz de GARY (saludo, títulos); Inter = UI; mono = sólo terminal/datos */
   --font-ui: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-brand: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", var(--font-ui);
+  --font-serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-brand: var(--font-serif);
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
 
   /* Spacing — 4/8 rhythm */
@@ -50,71 +57,78 @@
 
   /* Elevation (dark = borders + subtle lift) */
   --elev-1: 0 0 0 1px var(--border);
-  --elev-2: 0 14px 36px rgba(0, 0, 0, 0.38);
-  --elev-3: 0 20px 52px rgba(0, 0, 0, 0.5);
+  --elev-2: 0 14px 36px rgba(0, 0, 0, 0.36);
+  --elev-3: 0 20px 52px rgba(0, 0, 0, 0.48);
+  --elev-composer: 0 6px 24px rgba(0, 0, 0, 0.25);
   --focus-ring: 0 0 0 3px var(--accent-soft);
-  --scrim: rgba(8, 5, 4, 0.68);
+  --scrim: rgba(10, 10, 9, 0.62);
 
   /* Motion */
   --dur-fast: 120ms; --dur: 160ms; --dur-slow: 260ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Terminal ANSI palette (xterm) — derived from the brand ramp so CLI/engine output reads on-theme
+  /* Terminal ANSI palette (xterm) — derived from the stone ramp so CLI/engine output reads on-theme
      instead of xterm's stock primaries. Bright = one step lighter. */
-  --term-black: #241a17;   --term-bright-black: #6a5a52;
+  --term-black: #30302e;   --term-bright-black: #73726c;
   --term-red: #e17e67;     --term-bright-red: #eea08d;
   --term-green: #79c27a;   --term-bright-green: #9bd69b;
   --term-yellow: #ce812d;  --term-bright-yellow: #dea152;
   --term-blue: #8fa8c8;    --term-bright-blue: #b1c4dc;
   --term-magenta: #c49ab8; --term-bright-magenta: #d8b8cf;
   --term-cyan: #8cbcb4;    --term-bright-cyan: #aed3cc;
-  --term-white: #d6c5bd;   --term-bright-white: #f3f3f3;
+  --term-white: #c2c0b6;   --term-bright-white: #faf9f5;
 
   /* Chevron de <select> (SVG en data URI: no puede leer var() → un valor por tema) */
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a0a09f' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239c9a92' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   --sidebar-w: 260px;
   --content-w: 880px; /* ancho de lectura ÚNICO para Perfil, Métricas y Ajustes (bordes alineados) */
+  --chat-w: 920px;    /* columna del chat: la terminal necesita ≥ ~100 columnas para los TUIs de los CLIs */
   color-scheme: dark;
 }
 
 [data-theme="light"] {
   --accent: #ce812d;
-  --accent-hover: #b3623d;
-  --accent-pressed: #9a532d;
-  --accent-soft: rgba(206, 129, 45, 0.14);
-  --accent-on: #ffffff;
+  --accent-hover: #b86d1b;
+  --accent-pressed: #9a5a12;
+  --accent-soft: rgba(206, 129, 45, 0.13);
+  --accent-on: #141413;
+  --accent-text: #9a5a12;
 
-  --bg: #f3f3f3;
+  --bg: #faf9f5;
+  --sidebar-bg: #f5f4ed;
   --surface: #ffffff;
-  --surface-2: #f5ece6;
-  --surface-3: #ead7cb;
-  --border: #e4d5cc;
-  --border-strong: #c26942;
-  --text: #1b1412;
-  --text-secondary: #5d463d;
-  --text-muted: #786a63;
-  --text-on-accent: #ffffff;
+  --surface-2: #f5f4ed;
+  --surface-3: #ecebe3;
+  --composer-bg: #ffffff;
+  --nav-active: #e8e6dc;
+  --border: #e8e6dc;
+  --border-strong: #d1cfc5;
+  --text: #141413;
+  --text-secondary: #3d3d3a;
+  --text-muted: #6f6e68;
+  --text-on-accent: #141413;
 
   --success: #2f7d4b; --success-soft: rgba(47, 125, 75, 0.1);
-  --warning: #ce812d; --warning-soft: rgba(206, 129, 45, 0.1);
-  --danger: #b3623d;  --danger-soft: rgba(179, 98, 61, 0.1);
-  --info: #8f634f;    --info-soft: rgba(143, 99, 79, 0.1);
+  --warning: #b86d1b; --warning-soft: rgba(206, 129, 45, 0.12);
+  --danger: #b3473a;  --danger-soft: rgba(179, 71, 58, 0.1);
+  --info: #6b5d4c;    --info-soft: rgba(107, 93, 76, 0.1);
 
-  --elev-1: 0 1px 2px rgba(91, 59, 43, 0.08), 0 10px 24px rgba(91, 59, 43, 0.06);
-  --elev-2: 0 10px 26px rgba(91, 59, 43, 0.12);
-  --elev-3: 0 20px 52px rgba(91, 59, 43, 0.18);
-  --scrim: rgba(44, 24, 15, 0.34);
+  --elev-1: 0 1px 2px rgba(20, 20, 19, 0.05), 0 8px 20px rgba(20, 20, 19, 0.04);
+  --elev-2: 0 10px 26px rgba(20, 20, 19, 0.1);
+  --elev-3: 0 20px 52px rgba(20, 20, 19, 0.16);
+  --elev-composer: 0 4px 18px rgba(20, 20, 19, 0.08);
+  --scrim: rgba(20, 20, 19, 0.32);
 
-  --term-black: #1b1412;   --term-bright-black: #786a63;
+  --term-black: #141413;   --term-bright-black: #73726c;
   --term-red: #b3473a;     --term-bright-red: #c4614f;
   --term-green: #2f7d4b;   --term-bright-green: #3d9460;
-  --term-yellow: #9a5a12;  --term-bright-yellow: #b3623d;
+  --term-yellow: #9a5a12;  --term-bright-yellow: #b86d1b;
   --term-blue: #3d5f8a;    --term-bright-blue: #5276a3;
   --term-magenta: #8a4f7a; --term-bright-magenta: #a3668f;
   --term-cyan: #2f7a72;    --term-bright-cyan: #3f9187;
-  --term-white: #5d463d;   --term-bright-white: #1b1412;
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23786a63' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --term-white: #3d3d3a;   --term-bright-white: #141413;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236f6e68' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 

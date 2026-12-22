@@ -16,7 +16,7 @@ const fr = plan(map, { country: 'FR', modality: 'onsite' });
 eq('on-site user gets no remote-only boards', fr.run.some((s) => s.domain === 'himalayas.app'), false);
 eq('on-site user still gets LinkedIn', fr.run.some((s) => s.domain === 'linkedin.com'), true);
 eq('on-site user gets no neighbour countries', fr.run.some((s) => /de|es/.test(s.why) && s.why.includes('remote')), false);
-eq('unknown country → flagged, global still runs', [plan(map, { country: 'GT', modality: 'remote' }).covered, plan(map, { country: 'GT', modality: 'remote' }).run.length > 0], [false, true]);
+eq('unknown country → flagged, global still runs', [plan(map, { country: 'AQ', modality: 'remote' }).covered, plan(map, { country: 'AQ', modality: 'remote' }).run.length > 0], [false, true]);
 eq('backlog sorted by priority (P1 first)', fr.propose.session[0].includes('[P1'), true);
 console.log(fail ? `\n${fail} FAILED` : '\nall passed');
 process.exit(fail ? 1 : 0);

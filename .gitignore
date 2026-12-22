@@ -41,6 +41,7 @@ build-agents/
 !.claude/skills/source-himalayas
 !.claude/skills/source-more-boards
 !.claude/skills/source-web
+!.claude/skills/source-web-local
 !.claude/skills/source-boards
 !.claude/skills/connections
 !.claude/skills/getonbrd-offers
