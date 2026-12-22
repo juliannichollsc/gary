@@ -3,11 +3,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { invoke } from "@tauri-apps/api/core";
-import { Sidebar, type ViewId } from "./components/Sidebar";
+import { Sidebar, MAX_CHATS, type ViewId, type ChatMeta } from "./components/Sidebar";
 import { ChatView } from "./views/ChatView";
 import { SettingsView } from "./views/SettingsView";
 import { OnboardingView } from "./views/OnboardingView";
-import { OffersView, type Offer } from "./views/OffersView";
+import { OffersView, setOfferStatus, type Offer } from "./views/OffersView";
+import type { OfferStatus } from "./components/ui";
 import { MetricsView } from "./views/MetricsView";
 import { InterviewsView } from "./views/InterviewsView";
 import { IntroView } from "./views/IntroView";
@@ -85,11 +86,44 @@ function AppShell() {
   // Mapa de roles para VER lo que mapeó el agente. "Actualizar CV" (Ajustes, usa setView directo) NO activa
   // esto → arranca en el paso 1 para re-subir el CV y correr el flujo completo.
   const [onbResume, setOnbResume] = useState(false);
-  const navigate = (v: ViewId) => { setOnbResume(v === "onboarding"); setView(v); };
+  // Entrar a Métricas desde el nav = vista general (una búsqueda concreta sólo vía onOpenHunt, que fija el foco DESPUÉS).
+  const navigate = (v: ViewId) => { setOnbResume(v === "onboarding"); if (v === "metrics") setMetricsFocus(null); setView(v); };
   const entered = useRef(false);
   // Apply-intent seed: "Preparar aplicación" (offers) hands off to the CHAT/supervisor — no modal
   // (SESSION-CONTEXT 2026-07-02). We prefill the Chat composer; the user reviews & sends (GARY no envía).
   const [applySeed, setApplySeed] = useState<string | null>(null);
+  // Oferta que se está trabajando en el chat → su detalle en el panel lateral del Chat (estilo artifact).
+  const [chatOffer, setChatOffer] = useState<Offer | null>(null);
+  // Varios chats = varias terminales (2026-12-22). Cada uno es una ChatView con su propia sesión PTY; siguen vivos
+  // (montados, ocultos) al cambiar de chat o de vista. Tope = MAX_CHATS (el core Rust rechaza más de 4).
+  const [chats, setChats] = useState<ChatMeta[]>([{ key: 1, title: null, agent: null, autoStart: false }]);
+  const [activeChat, setActiveChat] = useState(1);
+  const chatSeq = useRef(1);
+  const newChat = () => {
+    if (chats.length >= MAX_CHATS) { toast.show({ type: "warning", message: t("sb.chat.max").replace("{n}", String(MAX_CHATS)) }); return; }
+    const key = ++chatSeq.current;
+    setChats((cs) => [...cs, { key, title: null, agent: null, autoStart: true }]);
+    setActiveChat(key);
+    setChatOffer(null);
+    setView("chat");
+  };
+  const openChat = (key: number) => { setActiveChat(key); setView("chat"); };
+  // Cerrar = desmontar su ChatView → mata su shell y el agente. Siempre queda al menos un chat.
+  const closeChat = (key: number) => {
+    const rest = chats.filter((c) => c.key !== key);
+    if (!rest.length) {
+      const fresh = ++chatSeq.current;
+      setChats([{ key: fresh, title: null, agent: null, autoStart: false }]);
+      setActiveChat(fresh);
+      return;
+    }
+    setChats(rest);
+    if (key === activeChat) setActiveChat(rest[rest.length - 1].key);
+  };
+  const patchChat = (key: number, p: Partial<ChatMeta>) => setChats((cs) => cs.map((c) => (c.key === key ? { ...c, ...p } : c)));
+
+  // Búsqueda concreta a mostrar en Métricas (clic en "Búsquedas recientes" de la sidebar).
+  const [metricsFocus, setMetricsFocus] = useState<string | null>(null);
   // Oferta a enfocar en el Mapa (desde la paleta de comandos).
   const [focusOffer, setFocusOffer] = useState<string | null>(null);
 
@@ -144,10 +178,17 @@ function AppShell() {
     t(key).replace("{company}", o.company).replace("{role}", o.role).replace("{url}", o.url || "-");
   const prepareApply = (offer: Offer) => {
     setApplySeed(offerPrompt("of.prompt.prepare", offer));
+    setChatOffer(offer);
     setView("chat");
   };
-  const prepareInterview = (offer: Offer) => { setApplySeed(offerPrompt("iv.prompt.prepare", offer)); setView("chat"); };
-  const mockInterview = (offer: Offer) => { setApplySeed(offerPrompt("iv.prompt.mock", offer)); setView("chat"); };
+  const prepareInterview = (offer: Offer) => { setApplySeed(offerPrompt("iv.prompt.prepare", offer)); setChatOffer(offer); setView("chat"); };
+  const mockInterview = (offer: Offer) => { setApplySeed(offerPrompt("iv.prompt.mock", offer)); setChatOffer(offer); setView("chat"); };
+  // Cambiar el estado desde el panel del chat: mismo comando determinista que el Mapa de ofertas.
+  const chatOfferStatus = (o: Offer, status: OfferStatus) => {
+    setOfferStatus(o, status)
+      .then(() => { setChatOffer((c) => (c && c.id === o.id ? { ...c, status } : c)); toast.show({ type: "success", message: `${o.company}: ${t(`of.status.${status}`)}` }); })
+      .catch((e) => toast.show({ type: "danger", message: `${t("of.status.failed")}: ${e}` }));
+  };
 
   // Lleva una tarea común al composer del Chat (prefill: el usuario revisa y envía).
   const seedChat = (text: string) => { setApplySeed(text); setView("chat"); };
@@ -221,7 +262,9 @@ function AppShell() {
       {sidebarShown && (
         <SidebarDock open={sidebar.open} animateIn={justConfigured.current}>
           <Sidebar view={effView} onNavigate={navigate} theme={theme} onToggleTheme={toggle}
-                   onOpenPalette={() => setPaletteOpen(true)} />
+                   onOpenPalette={() => setPaletteOpen(true)} onNewSearch={newChat} canNewSearch={chats.length < MAX_CHATS}
+                   chats={chats} activeChat={activeChat} onOpenChat={openChat} onCloseChat={closeChat}
+                   onOpenHunt={(date) => { navigate("metrics"); setMetricsFocus(date); }} />
         </SidebarDock>
       )}
       <main className="main" ref={mainRef}>
@@ -231,7 +274,19 @@ function AppShell() {
             la sesión al cambiar de pestaña; `active` dispara un refit al reaparecer (xterm mide 0 mientras
             está display:none). */}
         <div className="viewhost" hidden={effView !== "chat"}>
-          <ChatView theme={theme} active={effView === "chat"} seed={applySeed} onSeedConsumed={() => setApplySeed(null)} />
+          {chats.map((c) => {
+            const on = c.key === activeChat;
+            return (
+              <div key={c.key} className="chatslot" hidden={!on}>
+                <ChatView theme={theme} active={effView === "chat" && on} autoStart={c.autoStart}
+                          seed={on ? applySeed : null} onSeedConsumed={() => setApplySeed(null)}
+                          offer={on ? chatOffer : null} onCloseOffer={() => setChatOffer(null)} onNavigate={navigate}
+                          onOfferStatus={chatOfferStatus}
+                          onOfferAction={(kind, o) => (kind === "apply" ? prepareApply(o) : prepareInterview(o))}
+                          onTitle={(title) => patchChat(c.key, { title })} onAgent={(agent) => patchChat(c.key, { agent })} />
+              </div>
+            );
+          })}
         </div>
         {effView === "offers" && (
           <OffersView onPrepareApply={prepareApply} onPrepareInterview={prepareInterview} onStartSearch={() => seedChat(t("ch.quick.search"))}
@@ -245,7 +300,8 @@ function AppShell() {
                           resume={onbResume} returning={configured}
                           forceStep={onbForceStep} tutorial={onbTutorial} />
         )}
-        {effView === "metrics" && <MetricsView onStartSearch={() => seedChat(t("ch.quick.search"))} />}
+        {effView === "metrics" && <MetricsView onStartSearch={() => seedChat(t("ch.quick.search"))}
+                                               focusHunt={metricsFocus} onFocusHunt={setMetricsFocus} />}
         {effView === "settings" && <SettingsView onNavigate={setView} />}
       </main>
       <TutorialOverlay />

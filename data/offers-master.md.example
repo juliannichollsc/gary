@@ -61,6 +61,7 @@
 | ATS · scan.mjs (company ATS boards, title-only) | 0 | not run |
 | Bolsas · scan.mjs (SimplyHired / Jooble / elempleo / remote boards, title-only) | 0 | not run |
 | W · Web — company career pages (in-session LM search) | 0 | not run |
+| WL · Web local — spontaneous applications by e-mail to local employers (half sent, half drafts) | 0 | not run |
 | **Applied total** | **0** | nothing applied (never auto-submit) |
 | **Actionable, not yet applied** | **0** | — |
 
@@ -102,3 +103,6 @@ _(not run — the same `node engines/scan.mjs` run (0 tokens): JOB BOARDS read b
 
 ## CANAL Web
 _(not run — in-session LM web search on company career pages, skill `source-web`; no bots, never in background. Rows: `- [ ] **{Company}** — {Role} — {score} — {company-page url} — Web — {modality · location · posted date} — apply: manual`)_
+
+## CANAL Web local
+_(not run — in-session LM research of LOCAL employers of the candidate's area, skill `source-web-local`; contacts = only the recruiting address the employer PUBLISHES (`engines/web-contacts.mjs`), sent from the user's chosen Gmail by `engines/gmail-outreach.mjs` (≤20/day, half sent, half left in Drafts for the user). One row per contact; the same employer at most once every 3 months (90 days). Rows: `- [x] **{Employer}** — Postulación espontánea — {official site} — Web local — enviado {date} · contacto {address} ({kind}, {source page}) · {sector} · {city}` (sent) or `- [ ] … — borrador {date} · … · envíalo tú desde Borradores` (draft))_

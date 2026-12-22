@@ -6,7 +6,7 @@ use tauri::Manager;
 
 use crate::settings::project_root;
 
-const SOURCES: [&str; 13] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web"];
+const SOURCES: [&str; 14] = ["LinkedIn", "Gmail", "Indeed", "GetOnBoard", "Himalayas", "Computrabajo", "Dice", "Hireline", "Glassdoor", "Dover", "ATS", "Bolsas", "Web", "Web local"];
 
 // Parse `data/metrics.md` "## Hunts" rows → { hunts: Hunt[] } (matches src/metrics.ts). Empty if no rows.
 // Row: `- {date} — {model} — tokens={T} — total={N} — real={M} — LinkedIn:a, Gmail:b, …`
@@ -52,7 +52,9 @@ fn channel_of(s: &str) -> Option<&'static str> {
     let l = s.to_lowercase();
     // Web = in-session LM web search on company career pages (`## CANAL Web` header only — never by URL,
     // a company page can live on any host, incl. an ATS host).
-    if l.contains("canal web") { Some("Web") }
+    // Web local (2026-12-21) = spontaneous e-mail applications to local employers (`## CANAL Web local`) — before "canal web".
+    if l.contains("canal web local") { Some("Web local") }
+    else if l.contains("canal web") { Some("Web") }
     else if l.contains("computrabajo") { Some("Computrabajo") }
     else if l.contains("himalayas") { Some("Himalayas") }
     else if l.contains("getonbrd") || l.contains("getonboard") { Some("GetOnBoard") }
@@ -139,7 +141,7 @@ pub fn read_offers() -> Value {
         let notes = strip_kit(&notes);
         // Under `## CANAL Web` the section wins: those rows point at company pages that often live on an ATS
         // host (greenhouse/lever/…), which would otherwise resolve to the ATS channel.
-        let channel = if section_channel == Some("Web") { "Web" } else { channel_of(url).or(section_channel).unwrap_or("") };
+        let channel = if let Some(c @ ("Web" | "Web local")) = section_channel { c } else { channel_of(url).or(section_channel).unwrap_or("") };
         offers.push(json!({
             "id": format!("o{}", offers.len() + 1),
             "company": company,
@@ -355,6 +357,7 @@ mod tests {
     #[test]
     fn web_resolves_only_from_its_section_header() {
         assert_eq!(channel_of("## CANAL Web — páginas de empresa"), Some("Web"));
+        assert_eq!(channel_of("## CANAL Web local — empresas locales (correo)"), Some("Web local"));
         // a company page on any host never resolves to Web by URL (read_offers keeps the section instead)
         assert_eq!(channel_of("https://webflow.com/careers/123"), None);
         assert_eq!(channel_of("https://boards.greenhouse.io/acme/jobs/1"), Some("ATS"));

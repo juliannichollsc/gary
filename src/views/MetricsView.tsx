@@ -5,33 +5,44 @@
 //   · Rendimiento — cuánto tardó cada cacería (output/hunt/state-*.json del hunt-runner): duración por día vs el
 //                   objetivo de 2–2.5 h, minutos por motor y carril, estado de cada paso y los veredictos del asesor.
 //   · Informes    — los informes semanales locales (reports/hunt-YYYY-Www.md de engines/hunt-report.mjs).
+//   · Postulaciones — a qué empresas te postulaste (2026-12-22): las ofertas marcadas aplicada (o ya en proceso) en el
+//                   mapa de ofertas con su CARGO, y las empresas de Web local con su MÉTODO (correo enviado por GARY,
+//                   enviado por ti desde Borradores, o borrador aún por enviar). Sale de data/offers-master.md (read_offers).
 // Datos vía src/metrics.ts (comandos Rust read_metrics / read_hunt_runs / list_reports / read_report). Candidate- y
 // model-agnostic; cifras en JetBrains Mono vía tokens. Sin HTML inyectado: el markdown del informe se pinta como nodos.
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { Offer } from "./OffersView";
 import {
   type Hunt, type MetricsData, type HuntRunsData, type HuntDay, type HuntStep, type ReportInfo,
   loadMetrics, splitHunts, totalQueries, totalFound, totalReal, totalTokens, activeSources, realBySource, sourcesOf,
   sourceSum, huntIsConsistent, loadHuntRuns, huntDays, listReports, readReport, TARGET_MINUTES,
 } from "../metrics";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/states";
-import { SegmentedControl } from "../components/ui";
+import { SegmentedControl, StatusBox } from "../components/ui";
 import { useReloadOnFocus } from "../hooks";
 import { useT } from "../i18n";
 import "../styles/metrics.css";
 
-type Tab = "offers" | "perf" | "reports";
-const TABS: Tab[] = ["offers", "perf", "reports"];
+type Tab = "offers" | "applied" | "perf" | "reports";
+const TABS: Tab[] = ["offers", "applied", "perf", "reports"];
 const TAB_KEY = "gary-metrics-tab";
 const readTab = (): Tab => { try { const v = localStorage.getItem(TAB_KEY) as Tab | null; return v && TABS.includes(v) ? v : "offers"; } catch { return "offers"; } };
 
-export function MetricsView({ onStartSearch }: { onStartSearch?: () => void }) {
+// `focusHunt` = fecha (clave `date` de data/metrics.md) de UNA búsqueda a mostrar sola — la abre la sidebar
+// ("Búsquedas recientes") o una fila del histórico; `onFocusHunt(null)` vuelve a la vista general.
+export function MetricsView({ onStartSearch, focusHunt, onFocusHunt }: {
+  onStartSearch?: () => void; focusHunt?: string | null; onFocusHunt?: (date: string | null) => void;
+}) {
   const t = useT();
   const [tab, setTabState] = useState<Tab>(readTab);
   const setTab = (v: Tab) => { setTabState(v); try { localStorage.setItem(TAB_KEY, v); } catch { /* sin storage: solo esta sesión */ } };
+  useEffect(() => { if (focusHunt) setTabState("offers"); }, [focusHunt]);
 
   const [data, setData] = useState<MetricsData | null>(null);
   const [runs, setRuns] = useState<{ data?: HuntRunsData; error?: string } | null>(null);
   const [reports, setReports] = useState<{ data?: ReportInfo[]; error?: string } | null>(null);
+  const [offers, setOffers] = useState<{ data?: Offer[]; error?: string } | null>(null);
 
   // Recarga al entrar y al recuperar foco: el agente pudo APPENDear un hunt, el runner terminar un paso o
   // hunt-report.mjs escribir el informe de la semana.
@@ -39,10 +50,11 @@ export function MetricsView({ onStartSearch }: { onStartSearch?: () => void }) {
     loadMetrics().then(setData);
     loadHuntRuns().then((r) => setRuns(r.ok ? { data: r.data } : { error: r.error }));
     listReports().then((r) => setReports(r.ok ? { data: r.data } : { error: r.error }));
+    invoke<Offer[]>("read_offers").then((d) => setOffers({ data: d }), (e) => setOffers({ error: String(e) }));
   }, []);
   useReloadOnFocus(reload);
 
-  const labels: Record<Tab, string> = { offers: t("me.tab.offers"), perf: t("me.tab.perf"), reports: t("me.tab.reports") };
+  const labels: Record<Tab, string> = { offers: t("me.tab.offers"), applied: t("me.tab.applied"), perf: t("me.tab.perf"), reports: t("me.tab.reports") };
 
   return (
     <div className="view">
@@ -52,11 +64,16 @@ export function MetricsView({ onStartSearch }: { onStartSearch?: () => void }) {
 
       <div className="metrics">
         <Tabs value={tab} onChange={setTab} labels={labels} ariaLabel={t("me.tabs.label")} />
+        <p className="metrics__tabdesc">{t(`me.tab.${tab}.desc`)}</p>
 
         <div role="tabpanel" id={`mtab-panel-${tab}`} aria-labelledby={`mtab-${tab}`} className="metrics__panel" tabIndex={0}>
           {tab === "offers" && (data === null
             ? <SkeletonRows rows={5} label={t("me.loading")} />
-            : <OffersPanel data={data} onStartSearch={onStartSearch} />)}
+            : <OffersPanel data={data} onStartSearch={onStartSearch} focus={focusHunt ?? null} onFocus={(d) => onFocusHunt?.(d)} />)}
+          {tab === "applied" && (offers === null
+            ? <SkeletonRows rows={5} label={t("me.loading")} />
+            : offers.error ? <ErrorState title={t("me.applied.error")} detail={offers.error} onRetry={reload} />
+            : <AppliedPanel offers={offers.data!} onStartSearch={onStartSearch} />)}
           {tab === "perf" && (runs === null
             ? <SkeletonRows rows={5} label={t("me.loading")} />
             : runs.error ? <ErrorState title={t("me.perf.error")} detail={runs.error} onRetry={reload} />
@@ -101,13 +118,17 @@ function Tabs({ value, onChange, labels, ariaLabel }: { value: Tab; onChange: (v
 }
 
 // ---------- Ofertas (contenido previo: Actual / Anteriores) ----------
-function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch?: () => void }) {
+function OffersPanel({ data, onStartSearch, focus, onFocus }: {
+  data: MetricsData; onStartSearch?: () => void; focus: string | null; onFocus: (date: string | null) => void;
+}) {
   const t = useT();
   const [tab, setTab] = useState<"current" | "previous">("current");
 
   // Actual = última fila; Anteriores = el resto. Los agregados se calculan SOLO sobre la pestaña visible.
   const { current, previous } = useMemo(() => splitHunts(data), [data]);
-  const view = tab === "current" ? current : previous;
+  // Una búsqueda concreta (desde la sidebar o el histórico): sus cifras SOLAS, con salida a la vista general.
+  const focused = useMemo(() => (focus ? data.hunts.find((h) => h.date === focus) ?? null : null), [data, focus]);
+  const view = focused ? { hunts: [focused] } : tab === "current" ? current : previous;
   // Canales = los fijos + los extra vistos en TODO el log (misma lista de barras en ambas pestañas).
   const sources = useMemo(() => sourcesOf(data), [data]);
   const stats = useMemo(() => ({
@@ -133,8 +154,15 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
 
   return (
     <div className="metrics__stack">
-      <p className="metrics__intro">{t("me.intro")}</p>
-
+      {focused ? (
+        <div className="metrics__focus">
+          <button type="button" className="metrics__back" onClick={() => onFocus(null)}>← {t("me.focus.back")}</button>
+          <p className="metrics__caption">
+            {t("me.focus.caption").replace("{date}", formatTime(focused.date)).replace("{model}", focused.model)}
+            <MismatchWarn h={focused} />
+          </p>
+        </div>
+      ) : (
       <SegmentedControl
         ariaLabel={t("me.tab.offers")}
         value={tab}
@@ -144,12 +172,13 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
           { value: "previous", label: `${t("me.tab.previous")} (${previous.hunts.length})` },
         ]}
       />
+      )}
 
-      {tab === "previous" && previous.hunts.length === 0 ? (
+      {!focused && tab === "previous" && previous.hunts.length === 0 ? (
         <p className="metrics__sectionhint">{t("me.previous.empty")}</p>
       ) : (
       <>
-      {tab === "current" && (
+      {!focused && tab === "current" && (
         <p className="metrics__caption">
           {t("me.current.caption").replace("{date}", formatTime(latest.date)).replace("{model}", latest.model)}
           <MismatchWarn h={latest} />
@@ -159,7 +188,7 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
       {/* Overview */}
       <section className="metrics__section" aria-label={t("me.stat.real")}>
         <div className="metrics__overview">
-          {tab === "previous" && <Stat label={t("me.stat.queries")} value={String(stats.queries)} hint="" />}
+          {!focused && tab === "previous" && <Stat label={t("me.stat.queries")} value={String(stats.queries)} hint="" />}
           <Stat label={t("me.stat.found")} value={String(stats.found)} hint="" />
           <Stat label={t("me.stat.real")} value={String(stats.real)} hint="" accent />
           <Stat label={t("me.stat.tokens")} value={fmtTokens(stats.tokens)} hint="" />
@@ -172,7 +201,7 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
         <div>
           <h2 className="metrics__sectiontitle">{t("me.chart.title")}</h2>
           <p className="metrics__sectionhint">
-            {t(tab === "current" ? "me.chart.hint.current" : "me.chart.hint.previous")} {t("me.chart.extra")}
+            {t(focused || tab === "current" ? "me.chart.hint.current" : "me.chart.hint.previous")} {t("me.chart.extra")}
           </p>
         </div>
         <div className="chart" role="list">
@@ -193,7 +222,7 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
       </section>
 
       {/* QueryHistoryPanel — consultas anteriores */}
-      {tab === "previous" && (
+      {!focused && tab === "previous" && (
       <section className="metrics__section" aria-label={t("me.history.title")}>
         <div>
           <h2 className="metrics__sectiontitle">{t("me.history.title")}</h2>
@@ -201,7 +230,8 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
         </div>
         <div className="qhistory">
           {recent.map((h, i) => (
-            <div className="qhistory__row" key={`${h.date}-${i}`}>
+            <button type="button" className="qhistory__row" key={`${h.date}-${i}`} onClick={() => onFocus(h.date)}
+                    title={t("me.focus.open")}>
               <span className="qhistory__time">{formatTime(h.date)}</span>
               <span className="qhistory__model" title={h.model}>{h.model}</span>
               <span className="qhistory__tokens">{fmtTokens(h.tokens)} tok</span>
@@ -211,7 +241,7 @@ function OffersPanel({ data, onStartSearch }: { data: MetricsData; onStartSearch
                 <span className="qhistory__total">{h.total}</span>
                 <MismatchWarn h={h} />
               </span>
-            </div>
+            </button>
           ))}
         </div>
       </section>
@@ -252,8 +282,6 @@ function PerfPanel({ data }: { data: HuntRunsData }) {
 
   return (
     <div className="metrics__stack">
-      <p className="metrics__intro">{target(t("me.perf.intro"))}</p>
-
       <section className="metrics__section" aria-labelledby="perf-trend-title">
         <div>
           <h2 className="metrics__sectiontitle" id="perf-trend-title">{t("me.perf.trend.title")}</h2>
@@ -371,6 +399,93 @@ const statusLabel = (t: (k: string) => string, s: string) => { const k = `me.sta
 const verdictLabel = (t: (k: string) => string, s: string) => { const k = `me.verdict.${s}`; const v = t(k); return v === k ? s : v; };
 
 // ---------- Informes semanales ----------
+// ---------- Postulaciones: empresas a las que te postulaste ----------
+// Mapa de ofertas: aplicada [x] y lo que vino después (activa [>], contratado [+], rechazado [-]) → empresa + cargo.
+// Web local: el método sale de las notas que escribe merge-offers ("enviado …" = lo envió GARY; "borrador …" + [x] =
+// lo enviaste tú desde Borradores; "borrador …" + [ ] = sigue en Borradores).
+const APPLIED: Offer["status"][] = ["aplicada", "activa", "contratado", "rechazado"];
+type LocalMethod = "gary" | "you" | "draft";
+function localMethod(o: Offer): LocalMethod | null {
+  const notes = (o.meta ?? "").toLowerCase();
+  if (o.status === "pendiente") return /borrador/.test(notes) ? "draft" : null;
+  if (!APPLIED.includes(o.status)) return null;
+  return /\benviado\b/.test(notes) ? "gary" : "you";
+}
+const dateIn = (o: Offer) => (o.meta?.match(/(?:enviado|borrador)\s+(\d{4}-\d{2}-\d{2})/i) ?? [])[1] ?? "";
+
+function AppliedPanel({ offers, onStartSearch }: { offers: Offer[]; onStartSearch?: () => void }) {
+  const t = useT();
+  const map = offers.filter((o) => o.channel !== "Web local" && APPLIED.includes(o.status));
+  const local = offers.filter((o) => o.channel === "Web local").map((o) => ({ o, m: localMethod(o) })).filter((x) => x.m)
+    .sort((a, b) => dateIn(b.o).localeCompare(dateIn(a.o)));
+  const sent = local.filter((x) => x.m !== "draft");
+  const drafts = local.filter((x) => x.m === "draft");
+
+  if (!map.length && !local.length) {
+    return (
+      <div className="metrics__stack">
+        <EmptyState title={t("me.applied.empty.title")} body={t("me.applied.empty.body")}
+                    action={onStartSearch && { label: t("ch.quick.search"), onClick: onStartSearch }} />
+      </div>
+    );
+  }
+  return (
+    <div className="metrics__stack">
+      <section className="metrics__section" aria-label={t("me.tab.applied")}>
+        <div className="metrics__overview">
+          <Stat label={t("me.applied.stat.total")} value={String(map.length + sent.length)} hint="" accent />
+          <Stat label={t("me.applied.stat.map")} value={String(map.length)} hint="" />
+          <Stat label={t("me.applied.stat.local")} value={String(sent.length)} hint="" />
+          <Stat label={t("me.applied.stat.drafts")} value={String(drafts.length)} hint="" />
+        </div>
+      </section>
+
+      <section className="metrics__section" aria-labelledby="applied-map">
+        <div>
+          <h2 className="metrics__sectiontitle" id="applied-map">{t("me.applied.map.title")}</h2>
+          <p className="metrics__sectionhint">{t("me.applied.map.hint")}</p>
+        </div>
+        {map.length === 0 ? <p className="metrics__sectionhint">{t("me.applied.none")}</p> : (
+          <table className="applied">
+            <thead><tr><th scope="col">{t("me.applied.col.company")}</th><th scope="col">{t("me.applied.col.role")}</th><th scope="col">{t("me.applied.col.channel")}</th><th scope="col">{t("me.applied.col.status")}</th></tr></thead>
+            <tbody>
+              {map.map((o) => (
+                <tr key={o.id}>
+                  <td className="applied__company">{o.company}</td>
+                  <td>{o.role}</td>
+                  <td className="applied__mono">{o.channel || "—"}</td>
+                  <td><StatusBox status={o.status} label={t(`of.status.${o.status}`)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="metrics__section" aria-labelledby="applied-local">
+        <div>
+          <h2 className="metrics__sectiontitle" id="applied-local">{t("me.applied.local.title")}</h2>
+          <p className="metrics__sectionhint">{t("me.applied.local.hint")}</p>
+        </div>
+        {local.length === 0 ? <p className="metrics__sectionhint">{t("me.applied.none")}</p> : (
+          <table className="applied">
+            <thead><tr><th scope="col">{t("me.applied.col.company")}</th><th scope="col">{t("me.applied.col.method")}</th><th scope="col">{t("me.applied.col.date")}</th></tr></thead>
+            <tbody>
+              {[...sent, ...drafts].map(({ o, m }) => (
+                <tr key={o.id} className={m === "draft" ? "applied__row--pending" : undefined}>
+                  <td className="applied__company">{o.company}</td>
+                  <td>{t(`me.applied.method.${m}`)}</td>
+                  <td className="applied__mono">{dateIn(o) || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function ReportsPanel({ list }: { list: ReportInfo[] }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);

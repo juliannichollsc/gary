@@ -7,6 +7,11 @@ metadata:
 
 # Web — deep research of DIRECT offers on employers' own pages (by @jnichollsc)
 
+> **Web internacional** (this skill, unchanged). Its sibling **Web local** (`source-web-local`, 2026-12-21) offers the
+> candidate's profile by e-mail to LOCAL employers of their area through the recruiting address each one publishes —
+> different goal (no posted offer needed), different column. An open fitting role found on a local employer's careers
+> page is still a `## CANAL Web` row (this skill), not an unsolicited e-mail.
+
 > Candidate-agnostic. Canonical rules: `docs/operating-rules.md` (§1 gate, §2 untrusted text, §3 map, §4 Web bullet).
 > No browser, no Conexiones card: this channel never opens a page in the automation Chrome or the user's browser and
 > never touches the user's accounts. Searcher = the user's own LM; deterministic part = `engines/web-companies.mjs`.

@@ -14,7 +14,7 @@
 | **Name / mark** | GARY + the official dog/husky face isotipo | A copilot that *hunts* jobs — the frontal canine mark is distinctive, trustworthy, and immediately ties the product to the companion metaphor. |
 | **Personality** | Calm competence. Friendly, never cute-to-a-fault. Speaks plainly, shows its work, never oversells. | It handles a stressful task (job hunting). Trust > flash. |
 | **Tone in UI copy** | Spanish or English, short, encouraging, honest about limits ("GARY se detiene antes de Enviar; el click final es tuyo" — and say so when a channel is the exception, e.g. Computrabajo auto-applies). | Matches the operating rules (§2, §6) and reduces user anxiety. |
-| **Style family** | **Warm dark-first product UI** — flat surfaces, soft elevation, one amber accent, generous whitespace, and richer brown neutrals inspired by the isotipo. | Reads professional without looking generic; the warmth comes from the mark, palette, and restrained motion. |
+| **Style family** | **Claude-Desktop-style product UI (redesign 2026-12-22)** — warm DESATURATED stone neutrals, one amber accent, a serif voice for GARY, a quiet sidebar, one centred reading column and a floating composer. Dark-first, light as a first-class peer. | Calm and familiar for people who already use desktop AI apps; the warmth comes from the mark, the serif and the single amber accent — not from brown surfaces. |
 | **Mascot usage** | The isotipo appears as: the app avatar in the sidebar, GARY's chat message avatar, the onboarding hero, and a subtle loading mark. Used **with restraint** — never as a structural/nav icon (those are line icons). | `no-emoji-icons`: emoji are not used for controls; the isotipo is the brand asset and should be rendered from the official image/SVG source, not replaced with the 🐾 glyph in product UI. |
 
 ---
@@ -27,45 +27,50 @@ and light value, designed **as a pair** (`dark-mode-pairing`). All foreground/ba
 
 ### 1.1 Accent — "Amber eye" (the brand color)
 
-A warm amber drawn from the isotipo's eyes. It is the ONLY vivid accent; everything else comes from
-deep black, rust-brown, white, and soft gray values derived from the mark. One accent keeps the UI calm
-and the CTA unmistakable (`primary-action`).
+A warm amber drawn from the isotipo's eyes. It is the ONLY vivid accent; everything else is warm stone gray.
+Since the 2026-12-22 redesign the amber is reserved for **fills** (primary CTA, send, the "+ Nueva búsqueda"
+icon, badges, focus glow) — the active nav item is a NEUTRAL pill. On an amber fill the glyph/text is always
+dark ink (`--accent-on` #141413, ≈6.6:1) in BOTH themes. Amber used as TEXT (links, "Verificar") goes through
+`--accent-text`, a tone that passes AA on each canvas.
 
 | Token | Dark | Light | Use |
 |-------|------|-------|-----|
-| `--accent`          | `#CE812D` | `#CE812D` | Primary CTA, active nav, focus glow source, brand highlight |
-| `--accent-hover`    | `#DEA152` | `#B3623D` | Hover on primary surfaces |
-| `--accent-pressed`  | `#B86D1B` | `#9A532D` | Active/pressed |
-| `--accent-soft`     | `rgba(206,129,45,0.18)` | `rgba(206,129,45,0.14)` | Tinted backgrounds (active nav pill, selected row) |
-| `--accent-on`       | `#140D09` | `#FFFFFF` | Text/icon **on** an accent fill |
+| `--accent`          | `#CE812D` | `#CE812D` | Fills: primary CTA, send, badges, focus glow source |
+| `--accent-hover`    | `#DEA152` | `#B86D1B` | Hover on primary surfaces |
+| `--accent-pressed`  | `#B86D1B` | `#9A5A12` | Active/pressed |
+| `--accent-soft`     | `rgba(206,129,45,0.16)` | `rgba(206,129,45,0.13)` | Focus ring, score ≥ 4 ring |
+| `--accent-on`       | `#141413` | `#141413` | Text/icon **on** an accent fill |
+| `--accent-text`     | `#DEA152` | `#9A5A12` | Amber as text/link (≥ 4.5:1 on `--bg`) |
 
 > Why amber and not blue: every dev tool is blue. Amber is warm + distinctive, reads "companion" not
-> "enterprise", and ties directly to the eyes of the isotipo. The surrounding browns keep dark mode from
-> feeling sterile while preserving AA contrast.
+> "enterprise", and ties directly to the eyes of the isotipo.
 
-### 1.2 Neutrals — Warm brand ramp (surfaces & text)
+### 1.2 Neutrals — warm stone ramp (surfaces & text)
 
 | Token | Dark | Light | Use |
 |-------|------|-------|-----|
-| `--bg`              | `#120D0C` | `#F3F3F3` | App canvas |
-| `--surface`         | `#1B1412` | `#FFFFFF` | Cards, panels, sidebar |
-| `--surface-2`       | `#241A17` | `#F5ECE6` | Raised: chat input, modal, popover |
-| `--surface-3`       | `#31211B` | `#EAD7CB` | Hover surface, code blocks |
-| `--border`          | `#3A2A23` | `#E4D5CC` | Hairline dividers, card borders (softened: separation comes from spacing first) |
-| `--border-strong`   | `#6A3B28` | `#C26942` | Input borders, focus-adjacent |
-| `--text`            | `#F3F3F3` | `#1B1412` | Primary text (≥ 4.5:1 on bg/surface) |
-| `--text-secondary`  | `#D6C5BD` | `#5D463D` | Secondary/labels (≥ 3:1) |
-| `--text-muted`      | `#A0A09F` | `#786A63` | Hints, timestamps, disabled-adjacent |
-| `--text-on-accent`  | `#140D09` | `#FFFFFF` | mirror of `--accent-on` |
+| `--bg`              | `#262624` | `#FAF9F5` | App canvas (chat, views) |
+| `--sidebar-bg`      | `#1F1E1D` | `#F5F4ED` | Sidebar + Titlebar + side panels (one step deeper than the canvas) |
+| `--surface`         | `#2B2A27` | `#FFFFFF` | Cards, event cards |
+| `--surface-2`       | `#30302E` | `#F5F4ED` | Raised: modal, popover, inputs, hovered row |
+| `--surface-3`       | `#3A3936` | `#ECEBE3` | Hover surface, code blocks |
+| `--composer-bg`     | `#30302E` | `#FFFFFF` | The floating composer + the offers search box |
+| `--nav-active`      | `#30302E` | `#E8E6DC` | Active sidebar item (neutral pill) |
+| `--border`          | `#363532` | `#E8E6DC` | Hairline dividers (separation comes from spacing first) |
+| `--border-strong`   | `#4A4945` | `#D1CFC5` | Input / composer borders, focus-adjacent |
+| `--text`            | `#FAF9F5` | `#141413` | Primary text |
+| `--text-secondary`  | `#C2C0B6` | `#3D3D3A` | Secondary/labels |
+| `--text-muted`      | `#9C9A92` | `#6F6E68` | Hints, timestamps (≥ 4.5:1 on `--bg`) |
+| `--text-on-accent`  | `#141413` | `#141413` | mirror of `--accent-on` |
 
 ### 1.3 Semantic status (functional color — always paired with an icon/text, `color-not-only`)
 
 | Token | Dark | Light | Meaning |
 |-------|------|-------|---------|
 | `--success` / `-soft` | `#79C27A` / `rgba(121,194,122,.16)` | `#2F7D4B` / `rgba(47,125,75,.10)` | Connected ✓, applied `[x]`, success toast |
-| `--warning` / `-soft` | `#CE812D` / `rgba(206,129,45,.16)` | `#CE812D` / `rgba(206,129,45,.10)` | Flag `[~]`, "verificando…", stretch fit |
-| `--danger`  / `-soft` | `#E17E67` / `rgba(225,126,103,.16)` | `#B3623D` / `rgba(179,98,61,.10)` | Disconnected ✗, error, destructive |
-| `--info`    / `-soft` | `#D7B08A` / `rgba(215,176,138,.16)` | `#8F634F` / `rgba(143,99,79,.10)` | Neutral info, streaming indicator |
+| `--warning` / `-soft` | `#CE812D` / `rgba(206,129,45,.16)` | `#B86D1B` / `rgba(206,129,45,.12)` | Flag `[~]`, "verificando…", stretch fit |
+| `--danger`  / `-soft` | `#E17E67` / `rgba(225,126,103,.16)` | `#B3473A` / `rgba(179,71,58,.10)` | Disconnected ✗, error, destructive |
+| `--info`    / `-soft` | `#C9B8A0` / `rgba(201,184,160,.16)` | `#6B5D4C` / `rgba(107,93,76,.10)` | Neutral info, streaming indicator |
 
 ### 1.4 Score scale (Mapa de ofertas, 0–5 two-way-fit)
 
@@ -87,11 +92,11 @@ variable Google fonts (`font-loading: swap`).
 
 | Role | Font | Notes |
 |------|------|-------|
-| **UI / headings / body** | **Inter** (or system fallback) | Neutral, highly legible at small sizes, great for dense desktop UI. |
-| **Brand wordmark / hero** | **Plus Jakarta Sans** (600/700) | Slightly rounder, warmer — used only for "GARY" wordmark and big empty-state headings. |
+| **UI / body** | **Inter** (or system fallback) | Neutral, highly legible at small sizes, great for dense desktop UI. |
+| **GARY's voice** (`--font-serif`, alias `--font-brand`) | **Source Serif 4** (400/500) | Since 2026-12-22 (Claude-Desktop style): the chat greeting, view titles, the "GARY" wordmark, empty-state / drawer / interview-card headings. Never for body text or controls. Replaced Plus Jakarta Sans. |
 | **Mono (terminal, code, JD snippets, scores)** | **JetBrains Mono** | The chat is a terminal underneath; mono ties the two worlds. Also `number-tabular` for scores/comp. |
 
-Fonts are **bundled** (`@fontsource-variable/inter`, `…/plus-jakarta-sans`, `…/jetbrains-mono`, imported in
+Fonts are **bundled** (`@fontsource-variable/inter`, `…/source-serif-4`, `…/jetbrains-mono`, imported in
 `src/main.tsx`) — no Google Fonts request, so GARY renders identically offline and without a fallback flash.
 xterm draws on canvas and can't resolve `var()`: pass it the **resolved** `--font-mono` value.
 
@@ -99,8 +104,8 @@ xterm draws on canvas and can't resolve `var()`: pass it the **resolved** `--fon
 
 | Token | Size / line-height | Weight | Use |
 |-------|--------------------|--------|-----|
-| `display` | 32 / 40 | 700 (Jakarta) | Onboarding/empty-state hero |
-| `h1` | 24 / 32 | 700 | Screen titles |
+| `display` | 28–40 (clamp) / 1.15 | 400 (serif) | Chat greeting, onboarding hero |
+| `h1` | 26 / 32 | 500 (serif) | Screen titles (`.viewhead__title`) |
 | `h2` | 20 / 28 | 600 | Section headers |
 | `h3` | 16 / 24 | 600 | Card titles, group labels |
 | `body` | 14 / 21 | 400 | Default UI/body text (desktop-dense; 16 reserved for chat messages) |
@@ -139,8 +144,8 @@ uses soft shadows.
 | `scrim` (modal backdrop) | `rgba(2,6,12,.62)` | `rgba(16,24,40,.45)` | (40–60% per `scrim-and-modal-legibility`) |
 
 ### 3.4 App layout (desktop window, `adaptive-navigation`)
-- **Sidebar** fixed left, `260px` (collapsible → `64px` icon-rail at window < 880px).
-- **Main area** fluid, content max-width `880px` centered for reading screens (chat, onboarding); full-bleed for the offers map table.
+- **Sidebar** fixed left, `260px` on `--sidebar-bg` (collapsible → `64px` icon-rail at window < 880px): "+ Nueva búsqueda" · Buscar · nav · Recientes · footer (Conexiones chip → popover, Ajustes, theme). See `components.md §C`.
+- **Main area** fluid. Chat = one centred column `--chat-w` (920px: the CLI TUIs need ~100 columns) with the terminal unboxed and a floating composer; before the first send the Chat is a centred HOME (greeting + composer + suggestions). Reading screens (onboarding, metrics, settings) keep `--content-w` 880px; the offers list is centred up to 1120px.
 - Min window: `960×640`; responsive breakpoints inside the window: `< 880` collapse sidebar, `< 720` stack modal/forms full-width.
 - Z-index scale (`z-index-management`): base `0` · sticky header `10` · dropdown `20` · sidebar overlay `40` · modal scrim `100` · modal `110` · toast `1000`.
 
@@ -158,7 +163,7 @@ Every interactive element defines **hover · focus-visible · active/pressed · 
 | **Active/pressed** | `--accent-pressed` / `--surface` darker + scale 0.98, 90ms. |
 | **Disabled** | opacity 0.45 + `not-allowed` cursor + `aria-disabled`; never looks tappable (`disabled-states`). |
 | **Loading** | Buttons: inline spinner, label persists, button disabled (`loading-buttons`). Regions: skeleton shimmer for >300ms (`progressive-loading`). |
-| **Selected** | `--accent-soft` fill + 2px left accent bar (nav, offer row). |
+| **Selected** | Neutral lift, no amber: nav item = `--nav-active` pill; offer row = `--surface-2` (open in the drawer = `--surface-3`). |
 
 Touch/click targets ≥ 36px desktop (≥44 where the same UI may be touched); 8px min gap (`touch-spacing`).
 
@@ -176,7 +181,7 @@ Touch/click targets ≥ 36px desktop (≥44 where the same UI may be touched); 8
 | **App boot** | Paw mark draws in (SVG stroke via DrawSVG-style), wordmark fades up 8px. | 420ms, `power2.out`, once |
 | **Chat message in** | User msg slides from right +8px/fade; GARY msg from left +8px/fade. | 180ms `power2.out` |
 | **Streaming / "escribiendo"** | 3-dot paw-amber bounce (staggered 120ms) + soft caret blink in the bubble. | loop, 1.0s |
-| **Sidebar nav switch** | ONE shared `.nav__pill` slides to the active item (GSAP on `offsetTop`/height); content crossfades. | pill 260ms `power3.inOut`, content 140ms crossfade |
+| **Sidebar nav switch** | ONE shared neutral `.nav__pill` slides to the active item (GSAP on `offsetTop`/height); content crossfades. | pill 260ms `power3.inOut`, content 140ms crossfade |
 | **Connection status → connected** | Dot scales 0.6→1 with a tiny overshoot + check draws in; row flashes `--success-soft`. | 300ms `back.out(2)` |
 | **Onboarding progress** | Progress bar tweens width; step dots fill + check stamp (CustomBounce-lite). | width 500ms `power2.out` |
 | **Offer row reveal** | Stagger rows in on load/filter (30–50ms each, `stagger-sequence`); score meter dots fill left→right. | 40ms stagger, dots 250ms |

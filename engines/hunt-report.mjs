@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const SOURCES = ['LinkedIn', 'Gmail', 'Indeed', 'GetOnBoard', 'Himalayas', 'Computrabajo', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'ATS', 'Bolsas', 'Web'];
+export const SOURCES = ['LinkedIn', 'Gmail', 'Indeed', 'GetOnBoard', 'Himalayas', 'Computrabajo', 'Dice', 'Hireline', 'Glassdoor', 'Dover', 'ATS', 'Bolsas', 'Web', 'Web local'];
 export const TARGET_MIN = [120, 150];                      // a full hunt should take 2–2.5 h (owner target 2026-12-17)
 const EVAL_HEADING = '## Evaluación del agente';
 const EVAL_HINT = '<!-- LM: append your STRATEGY EVALUATION of this week below (what to keep, rotate, stop; whether the deterministic\n     recommendations make sense). Counts and channel names only — never candidate data, companies or URLs.\n     This section is preserved when the report is regenerated. -->';

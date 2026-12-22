@@ -5,15 +5,24 @@
 // ONE input: the terminal is output-only; everything is typed in the composer (empty composer → ↑↓/Enter/
 // Esc/Tab reach the terminal for the agent's menus). While the agent works the composer shows "pensando…".
 // The composer chips are just common task prompts sent verbatim to the terminal (no launcher buttons).
+// Rediseño estilo Claude Desktop (2026-12-22): hasta el primer envío la vista es un INICIO (saludo + composer
+// centrado + sugerencias; la terminal sigue montada y viva, sólo oculta); después, una columna centrada con la
+// terminal sin caja, tarjetas de evento de los motores encima del composer (src/chatEvents.ts) y, si se trabaja una
+// oferta ("Preparar aplicación" / entrevista), su detalle en un panel lateral a la derecha.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Send, TerminalIcon, Globe, Cpu, RotateCcw, X } from "../icons";
+import { Send, TerminalIcon, Globe, Cpu, RotateCcw, X, Check, AlertTriangle, Info } from "../icons";
 import { cssVar, type Theme } from "../theme";
 import { FilterPreflight } from "../components/FilterPreflight";
-import { StatusDot } from "../components/ui";
+import { StatusDot, ISOTIPO_SRC } from "../components/ui";
+import { OPEN_CONNS_EVENT, type ViewId } from "../components/Sidebar";
+import { OfferDrawer, type Offer } from "./OffersView";
+import type { OfferStatus } from "../components/ui";
+import { parseEventLine, splitLines, type ChatEvent } from "../chatEvents";
+import { orphansClosed } from "../pty";
 import { useBrowserStatus } from "../hooks";
 import { loadSettings, startBrowser } from "../settings";
 import { useToast } from "../toast";
@@ -61,8 +70,41 @@ export function detectAgent(line: string): string | null {
   return m ? m[1] : null;
 }
 
-export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
+// CLIs que el usuario puede iniciar con un clic (mismos nombres que detectAgent). GARY sólo TECLEA el comando en
+// la terminal, como si lo escribiera el usuario; nunca elige por él: recuerda el último que usó (por defecto Claude).
+const CLIS = [
+  { id: "claude", label: "Claude" },
+  { id: "gemini", label: "Gemini" },
+  { id: "opencode", label: "OpenCode" },
+  { id: "codex", label: "Codex" },
+] as const;
+type CliId = (typeof CLIS)[number]["id"];
+const LS_CLI = "gary-cli";
+const readCli = (): CliId => {
+  try { const v = localStorage.getItem(LS_CLI); return CLIS.some((c) => c.id === v) ? (v as CliId) : "claude"; } catch { return "claude"; }
+};
+
+// Saludo según la hora local (la voz de GARY va en serif).
+const greetingKey = () => {
+  const h = new Date().getHours();
+  return h < 12 ? "ch.hello.morning" : h < 19 ? "ch.hello.afternoon" : "ch.hello.evening";
+};
+
+// Una tarjeta vuelve a mostrarse si el mismo evento reaparece pasados 10 min (p. ej. otra pausa tras reanudar).
+const EVENT_TTL = 10 * 60_000;
+const MAX_EVENTS = 3;
+
+// Varias terminales (2026-12-22): cada chat = una ChatView con SU sesión PTY (id que devuelve `open_terminal`);
+// los eventos pty://data / pty://exit traen {session} y cada vista sólo pinta los suyos. `autoStart` = la terminal
+// nueva teclea sola el último CLI usado ("+ Nueva búsqueda"); `onTitle` / `onAgent` alimentan la lista de Chats.
+export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, onCloseOffer, onOfferAction, onOfferStatus, onNavigate,
+                           autoStart, onTitle, onAgent }: {
   theme: Theme; active?: boolean; seed?: string | null; onSeedConsumed?: () => void;
+  autoStart?: boolean; onTitle?: (title: string) => void; onAgent?: (agent: string | null) => void;
+  offer?: Offer | null; onCloseOffer?: () => void;
+  onOfferAction?: (kind: "apply" | "interview", o: Offer) => void;
+  onOfferStatus?: (o: Offer, s: OfferStatus) => void;
+  onNavigate?: (v: ViewId) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -87,6 +129,43 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
   const sentAt = useRef(0);
   const agentRef = useRef<string | null>(null);
   agentRef.current = agent;
+  useEffect(() => { onAgent?.(agent); }, [agent]);
+  // Sesión PTY de ESTE chat. Hasta conocer el id, la salida que llega se guarda (el shell imprime su prompt
+  // antes de que `open_terminal` responda) y se vuelca al saberlo.
+  const sid = useRef<number | null>(null);
+  const early = useRef<{ session: number; data: string }[]>([]);
+  const titled = useRef(false);
+  // CLI preferido para el botón "Iniciar …" (Ctrl+Enter mientras no hay agente).
+  const [cli, setCli] = useState<CliId>(readCli);
+  // Inicio (antes del primer envío) vs. conversación. Trabajar una oferta abre la conversación directamente.
+  const [home, setHome] = useState(true);
+  useEffect(() => { if (offer) setHome(false); }, [offer]);
+
+  // ---- Tarjetas de evento (marcadores de los motores en la salida del PTY / run_engine) ----
+  const [events, setEvents] = useState<(ChatEvent & { at: number })[]>([]);
+  const [lanes, setLanes] = useState<Record<string, { done: number; last: string; tone: ChatEvent["tone"] }>>({});
+  const seenEv = useRef(new Map<string, number>());
+  const lineRest = useRef("");
+  const pushEvent = (ev: ChatEvent) => {
+    const now = Date.now();
+    const prev = seenEv.current.get(ev.key);
+    if (prev && now - prev < EVENT_TTL) return; // el TUI redibuja la misma línea
+    seenEv.current.set(ev.key, now);
+    if (ev.kind === "step" && ev.lane) {
+      setLanes((l) => ({ ...l, [ev.lane!]: { done: (l[ev.lane!]?.done ?? 0) + 1, last: ev.site ?? "", tone: ev.tone } }));
+      if (ev.tone === "muted") return; // omitido / nada que hacer: sólo cuenta en la franja de carriles
+    }
+    if (ev.kind === "machine-ok") { setEvents((es) => es.filter((e) => e.kind !== "machine" && e.kind !== "overload")); return; }
+    setEvents((es) => [{ ...ev, at: now }, ...es.filter((e) => e.key !== ev.key)].slice(0, MAX_EVENTS));
+  };
+  const pushRef = useRef(pushEvent);
+  pushRef.current = pushEvent;
+  const scanOutput = (chunk: string) => {
+    const { lines, rest } = splitLines(lineRest.current, chunk);
+    lineRest.current = rest;
+    for (const l of lines) { const ev = parseEventLine(l); if (ev) pushRef.current(ev); }
+  };
+  const dismissEvent = (key: string) => setEvents((es) => es.filter((e) => e.key !== key));
 
   // Alimenta el detector de agente con lo que va a stdin (teclas de xterm + chips/composer).
   const track = (data: string) => {
@@ -106,14 +185,21 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     }
   };
 
-  // Abre (o reabre) el shell del sistema en la raíz del proyecto. Error → estado visible + toast.
-  const openTerminal = (term: Terminal, fit: FitAddon) => {
+  // Pinta un chunk de ESTA sesión en la terminal (y lo escanea para las tarjetas de evento).
+  const paint = (term: Terminal, data: string) => { lastOut.current = Date.now(); term.write(data); scanOutput(data); };
+
+  // Abre (o reabre) el shell del sistema en la raíz del proyecto → nueva sesión. Error → estado visible + toast.
+  // `gone()` = la vista se desmontó mientras tanto (StrictMode / cerrar el chat): la sesión recién creada se cierra.
+  const openTerminal = (term: Terminal, fit: FitAddon, gone: () => boolean = () => false) => {
     setSession("starting");
-    return invoke("open_terminal")
-      .then(() => {
+    return orphansClosed.then(() => invoke<number>("open_terminal"))
+      .then((id) => {
+        if (gone()) { invoke("close_terminal", { session: id }); return; }
+        sid.current = id;
+        for (const e of early.current.splice(0)) if (e.session === id) paint(term, e.data);
         setSession("alive");
         fit.fit();
-        invoke("resize_pty", { rows: term.rows, cols: term.cols });
+        invoke("resize_pty", { session: id, rows: term.rows, cols: term.cols });
       })
       .catch((err) => {
         setSession("error");
@@ -135,6 +221,8 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     term.reset();
     setAgent(null);
     lineBuf.current = "";
+    if (sid.current !== null) invoke("close_terminal", { session: sid.current });
+    sid.current = null;
     writeBanner(term);
     openTerminal(term, fit).then(() => inputRef.current?.focus());
   };
@@ -150,9 +238,10 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
 
   // Engines lanzados por el core (run_engine) → contador en la barra. run_id 0 = aviso del core, no un run.
   useEffect(() => {
-    const unData = listen<{ run_id: number }>("engine://data", (e) => {
+    const unData = listen<{ run_id: number; line?: string }>("engine://data", (e) => {
       const id = e.payload.run_id;
       if (id) setEngines((s) => (s.has(id) ? s : new Set(s).add(id)));
+      if (e.payload.line) { const ev = parseEventLine(e.payload.line); if (ev) pushRef.current(ev); }
     });
     const unExit = listen<{ run_id: number }>("engine://exit", (e) => {
       setEngines((s) => { const n = new Set(s); n.delete(e.payload.run_id); return n; });
@@ -192,8 +281,13 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     // para que xterm re-mida las celdas con JetBrains Mono (si no, queda medido con el fallback).
     document.fonts?.ready.then(() => { term.options.fontFamily = monoFont(); fit.fit(); });
 
-    const un1 = listen<string>("pty://data", (e) => { lastOut.current = Date.now(); term.write(e.payload); });
-    const un2 = listen("pty://exit", () => {
+    let disposed = false;
+    const un1 = listen<{ session: number; data: string }>("pty://data", (e) => {
+      if (sid.current === null) { early.current.push(e.payload); return; }
+      if (e.payload.session === sid.current) paint(term, e.payload.data);
+    });
+    const un2 = listen<{ session: number }>("pty://exit", (e) => {
+      if (e.payload.session !== sid.current) return;
       setSession("ended");
       setAgent(null);
       term.write(`\r\n\x1b[33m[GARY] ${translate(getLang(), "ch.term.ended")}\x1b[0m\r\n`);
@@ -210,7 +304,7 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     term.textarea?.addEventListener("paste", (e) => { e.preventDefault(); e.stopPropagation(); }, true);
     term.textarea?.setAttribute("aria-label", translate(getLang(), "ch.term.readonly"));
     term.textarea?.setAttribute("readonly", "");
-    term.onData((d) => { invoke("write_stdin", { data: d }); });
+    term.onData((d) => { if (sid.current !== null) invoke("write_stdin", { session: sid.current, data: d }); });
 
     // Re-encuadre por tamaño del CONTENEDOR (no sólo de la ventana): mostrar/ocultar la sidebar cambia el ancho
     // sin disparar window.resize. fit() por frame; el resize del PTY se agrupa (el shell no necesita 15 SIGWINCH).
@@ -221,7 +315,9 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
         if (!hostRef.current?.offsetWidth) return; // oculto (otra vista activa): xterm mediría 0
         fit.fit();
         clearTimeout(ptyTimer);
-        ptyTimer = window.setTimeout(() => invoke("resize_pty", { rows: term.rows, cols: term.cols }), 120);
+        ptyTimer = window.setTimeout(() => {
+          if (sid.current !== null) invoke("resize_pty", { session: sid.current, rows: term.rows, cols: term.cols });
+        }, 120);
       });
     });
     ro.observe(hostRef.current);
@@ -230,9 +326,12 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     writeBanner(term);
 
     // Open the real system shell at the project root. CWD "." → Rust resolves it to project root.
-    openTerminal(term, fit);
+    openTerminal(term, fit, () => disposed);
 
     return () => {
+      disposed = true;
+      // Cerrar el chat (o el doble montaje de StrictMode en dev) termina SU shell y el agente que corría en él.
+      if (sid.current !== null) { invoke("close_terminal", { session: sid.current }); sid.current = null; }
       ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(ptyTimer);
       un1.then((f) => f()); un2.then((f) => f());
       term.dispose();
@@ -247,7 +346,7 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     const raf = requestAnimationFrame(() => {
       fitRef.current?.fit();
       const term = termRef.current;
-      if (term) invoke("resize_pty", { rows: term.rows, cols: term.cols });
+      if (term && sid.current !== null) invoke("resize_pty", { session: sid.current, rows: term.rows, cols: term.cols });
       inputRef.current?.focus();
     });
     return () => cancelAnimationFrame(raf);
@@ -277,11 +376,14 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
   }, [busy]);
 
   const markBusy = () => { sentAt.current = Date.now(); lastOut.current = Date.now(); setBusy(true); };
-  const write = (data: string) => invoke("write_stdin", { data });
+  const write = (data: string) => (sid.current === null ? Promise.resolve() : invoke("write_stdin", { session: sid.current, data }));
 
   // Envío desde el composer. El texto y el Enter van en escrituras separadas: los TUIs (ink) tratan un bloque
   // rápido "texto\r" como pegado y no lo envían. Multilínea → bracketed paste para que llegue como un todo.
   const send = (text: string, isSearch = false) => {
+    setHome(false);
+    // Título del chat en la barra lateral = lo primero que se le PIDE (no el comando que inicia el CLI).
+    if (!titled.current && !detectAgent(text) && text.trim()) { titled.current = true; onTitle?.(text.trim().replace(/\s+/g, " ").slice(0, 80)); }
     if (isSearch) setPreflight(true); // arranca el preflight breve
     track(text + "\r");
     write(text.includes("\n") ? `\x1b[200~${text}\x1b[201~` : text);
@@ -310,8 +412,27 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     return true;
   };
 
+  // Iniciar el agente = teclear su nombre en la terminal (igual que si el usuario lo escribiera) → detectAgent lo ve.
+  const startAgent = (id: CliId = cli) => {
+    try { localStorage.setItem(LS_CLI, id); } catch { /* sin storage: sólo esta sesión */ }
+    setCli(id);
+    send(id);
+  };
+
+  // "+ Nueva búsqueda": en cuanto el shell está vivo, teclea el último CLI usado (una sola vez por chat).
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || session !== "alive" || agentRef.current) return;
+    // deja que el shell pinte su prompt; la marca va DENTRO del timeout (StrictMode re-ejecuta el efecto en dev)
+    const id = window.setTimeout(() => { autoStarted.current = true; startAgent(); }, 250);
+    return () => clearTimeout(id);
+  }, [autoStart, session]);
+
   const onComposerKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return; // IME (chino, etc.)
+    if (!agentRef.current && session === "alive" && e.key === "Enter" && (e.ctrlKey || e.metaKey) && !draft.trim()) {
+      e.preventDefault(); startAgent(); return;
+    }
     if (forwardKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -328,14 +449,110 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 6 * 24 + 12)}px`;
-  }, [draft]);
+  }, [draft, home]);
 
   const agentName = agent ? agent[0].toUpperCase() + agent.slice(1) : null;
 
+  // Texto de cada tarjeta de evento (i18n). El detalle crudo del motor se muestra tal cual, en mono.
+  const eventView = (ev: ChatEvent) => {
+    const site = ev.site ?? "";
+    switch (ev.kind) {
+      case "step": {
+        const key = ev.status === "ok" ? "ev.done" : ev.status === "paused" ? "ev.paused"
+          : ev.status === "login-needed" ? "ev.login" : "ev.blocked";
+        return { title: t(key).replace("{channel}", site), sub: `${t("ev.lane").replace("{lane}", (ev.lane ?? "").toUpperCase())} · ${ev.status}`,
+                 action: ev.status === "ok" ? { label: t("ev.viewOffers"), run: () => onNavigate?.("offers") }
+                   : ev.status === "login-needed" ? { label: t("ev.connections"), run: () => window.dispatchEvent(new Event(OPEN_CONNS_EVENT)) }
+                   : undefined };
+      }
+      case "needs": return { title: t("ev.paused").replace("{channel}", site), sub: t("ev.needs.sub") };
+      case "login": return { title: t("ev.login").replace("{channel}", site), sub: undefined,
+                             action: { label: t("ev.connections"), run: () => window.dispatchEvent(new Event(OPEN_CONNS_EVENT)) } };
+      case "human": return { title: t("ev.human"), sub: t("ev.human.sub") };
+      case "machine": return { title: t("ev.machine"), sub: ev.detail };
+      case "overload": return { title: t("ev.overload"), sub: ev.detail };
+      case "tabs": return { title: t("ev.tabs"), sub: undefined };
+      default: return { title: "", sub: undefined };
+    }
+  };
+  const laneIds = (["a", "b", "c"] as const).filter((l) => lanes[l]);
+
+  // Sin agente, las sugerencias irían al shell pelado ("command not found"): en su lugar, el paso 1 = iniciar el agente.
+  const cliLabel = CLIS.find((c) => c.id === cli)?.label ?? "Claude";
+  const startRow = (
+    <div className="agentstart" role="group" aria-label={t("ch.start.title")}>
+      <span className="agentstart__step">{t("ch.start.title")}</span>
+      <button type="button" className="btn btn--primary agentstart__go" onClick={() => startAgent()} disabled={session !== "alive"}
+              aria-keyshortcuts="Control+Enter">
+        <TerminalIcon width={15} height={15} aria-hidden />
+        <span>{t("ch.start.btn").replace("{agent}", cliLabel)}</span>
+        <kbd className="kbd agentstart__kbd">Ctrl ↵</kbd>
+      </button>
+      <span className="agentstart__or">{t("ch.start.or")}</span>
+      {CLIS.filter((c) => c.id !== cli).map((c) => (
+        <button key={c.id} type="button" className="agentstart__alt" onClick={() => startAgent(c.id)} disabled={session !== "alive"}>
+          {c.label}
+        </button>
+      ))}
+    </div>
+  );
+  const quickChips = agent ? (
+    <div className="composer__quick">
+      {QUICK.map((q) => (
+        <button key={q.key} className="chip" onClick={() => send(t(q.prompt ?? q.key), q.search)}>{t(q.key)}</button>
+      ))}
+    </div>
+  ) : startRow;
+
+  const composer = (
+    <div className="composer">
+      {!home && !busy && quickChips}
+      <form
+        className="composer__card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft.trim()) { send(draft); setDraft(""); }
+        }}
+      >
+        <textarea
+          ref={inputRef} name="msg" value={draft} rows={home ? 2 : 1}
+          onChange={(e) => setDraft(e.target.value)} onKeyDown={onComposerKey}
+          placeholder={!agent ? t("ch.start.placeholder").replace("{agent}", cliLabel) : home ? t("ch.home.placeholder") : t("ch.placeholder")}
+          autoComplete="off" spellCheck={false}
+          aria-label={t("ch.placeholder")} aria-describedby="composer-hint"
+        />
+        <div className="composer__bar">
+          {busy ? (
+            <span className="composer__busy" role="status" aria-live="polite">
+              <span className="thinking" aria-hidden><span /><span /><span /></span>
+              <span className="composer__busytext">
+                {agentName ? t("ch.thinking").replace("{agent}", agentName) : t("ch.running")}
+              </span>
+            </span>
+          ) : (
+            <span className="composer__agent" title={t("ch.status.agent")}>
+              <TerminalIcon width={14} height={14} aria-hidden />
+              {t("ch.status.agent")}: {agentName ?? t("ch.agent.none")}
+            </span>
+          )}
+          {busy && (
+            <button type="button" className="composer__stop" onClick={stop}>
+              <X width={12} height={12} aria-hidden /> {t("ch.stop")} <kbd className="kbd">Esc</kbd>
+            </button>
+          )}
+          <button type="submit" className="composer__send" aria-label={t("ch.send")} disabled={!draft.trim()}>
+            <Send width={16} height={16} />
+          </button>
+        </div>
+      </form>
+      {!home && <p className="composer__hint" id="composer-hint">{t("ch.composer.hint")}</p>}
+    </div>
+  );
+
   return (
-    <div className="chat">
-      <header className="viewhead">
-        <h1 className="viewhead__title">Chat</h1>
+    <div className={`chat ${home ? "chat--home" : ""}`}>
+      <header className="chathead">
+        {!home && <span className="chathead__title">{t("nav.chat")}</span>}
         <div className="chatstatus" role="status" aria-label={t("ch.status.label")}>
           <span className="chatstatus__item" title={t("ch.status.terminal")}>
             <TerminalIcon width={14} height={14} aria-hidden />
@@ -347,10 +564,6 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
                 <RotateCcw width={12} height={12} aria-hidden /> {t("ch.term.restart")}
               </button>
             )}
-          </span>
-          <span className="chatstatus__item" title={t("ch.status.agent")}>
-            <span className="chatstatus__key">{t("ch.status.agent")}</span>
-            <span className={`chatstatus__val ${agent ? "" : "chatstatus__val--muted"}`}>{agent ?? t("ch.agent.none")}</span>
           </span>
           {browser.known && (
             <span className="chatstatus__item" title={t("ch.status.browser")}>
@@ -377,49 +590,81 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed }: {
         </div>
       </header>
 
-      {/* Clic en la terminal → el foco va al composer (salvo que el usuario esté seleccionando para copiar). */}
-      <div className="chat__term" onMouseUp={() => { if (!termRef.current?.hasSelection()) inputRef.current?.focus(); }}>
-        <div ref={hostRef} className="chat__xterm" />
-        {preflight && <FilterPreflight onDone={() => setPreflight(false)} />}
-      </div>
+      <div className="chat__body">
+        <div className="chat__main">
+          {home && (
+            <div className="chat__hello">
+              <img className="chat__mark" src={ISOTIPO_SRC} alt="" draggable={false} />
+              <h1 className="chat__greeting">{t(greetingKey())}</h1>
+            </div>
+          )}
 
-      <div className="composer">
-        {/* Fila superior: mientras el agente trabaja, "pensando" + Detener; si no, las sugerencias rápidas. */}
-        {busy ? (
-          <div className="composer__busy" role="status" aria-live="polite">
-            <span className="thinking" aria-hidden><span /><span /><span /></span>
-            <span className="composer__busytext">
-              {agentName ? t("ch.thinking").replace("{agent}", agentName) : t("ch.running")}
-            </span>
-            <button type="button" className="composer__stop" onClick={stop}>
-              <X width={12} height={12} aria-hidden /> {t("ch.stop")} <kbd className="kbd">Esc</kbd>
-            </button>
+          {/* Clic en la terminal → el foco va al composer (salvo que el usuario esté seleccionando para copiar).
+              En el inicio la terminal sigue montada y viva (el shell ya corre), sólo oculta. */}
+          <div className="chat__term" aria-hidden={home || undefined}
+               onMouseUp={() => { if (!termRef.current?.hasSelection()) inputRef.current?.focus(); }}>
+            <div ref={hostRef} className="chat__xterm" />
+            {preflight && <FilterPreflight onDone={() => setPreflight(false)} />}
           </div>
-        ) : (
-          <div className="composer__quick">
-            {QUICK.map((q) => (
-              <button key={q.key} className="chip" onClick={() => send(t(q.prompt ?? q.key), q.search)}>{t(q.key)}</button>
-            ))}
-          </div>
+
+          {!home && (events.length > 0 || laneIds.length > 0) && (
+            <div className="chatevents" aria-live="polite">
+              {events.map((ev) => {
+                const v = eventView(ev);
+                return (
+                  <div key={ev.key} className={`evcard evcard--${ev.tone}`}>
+                    <span className="evcard__icon" aria-hidden>
+                      {ev.tone === "success" ? <Check width={14} height={14} />
+                        : ev.tone === "danger" ? <AlertTriangle width={14} height={14} /> : <Info width={14} height={14} />}
+                    </span>
+                    <div className="evcard__text">
+                      <span className="evcard__title">{v.title}</span>
+                      {v.sub && <span className="evcard__sub">{v.sub}</span>}
+                    </div>
+                    {v.action && <button className="btn btn--sm btn--secondary" onClick={v.action.run}>{v.action.label}</button>}
+                    <button className="evcard__x" onClick={() => dismissEvent(ev.key)} aria-label={t("ev.dismiss")}>
+                      <X width={13} height={13} />
+                    </button>
+                  </div>
+                );
+              })}
+              {laneIds.length > 0 && (
+                <div className="lanes" aria-label={t("ev.lanes")}>
+                  {laneIds.map((l) => (
+                    <span key={l} className={`lanes__item lanes__item--${lanes[l].tone}`}>
+                      <span className="lanes__name">{t("ev.lane").replace("{lane}", l.toUpperCase())}</span>
+                      <span className="lanes__last">{lanes[l].last}</span>
+                      <span className="lanes__count">{t("ev.steps").replace("{n}", String(lanes[l].done))}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {composer}
+
+          {home && (
+            <div className="chat__homefoot">
+              {quickChips}
+              <p className="chat__homehint" id="composer-hint">
+                {t(agent ? "ch.home.hint" : "ch.start.after")}{" "}
+                <button type="button" className="chat__showterm" onClick={() => { setHome(false); inputRef.current?.focus(); }}>
+                  {t("ch.home.showTerm")}
+                </button>
+              </p>
+            </div>
+          )}
+          {home && <p className="chat__guard">{t("ch.guard")}</p>}
+        </div>
+
+        {offer && (
+          <OfferDrawer offer={offer} onClose={() => onCloseOffer?.()}
+                       onPrepare={(o) => onOfferAction?.("apply", o)}
+                       onPrepareInterview={(o) => onOfferAction?.("interview", o)}
+                       onStatus={(o, st) => onOfferStatus?.(o, st)}
+                       onOpen={(path) => invoke("open_path", { path }).catch((e) => toast.show({ type: "danger", message: `${t("toast.open.failed")}: ${e}` }))} />
         )}
-        <form
-          className="composer__input"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (draft.trim()) { send(draft); setDraft(""); }
-          }}
-        >
-          <textarea
-            ref={inputRef} name="msg" value={draft} rows={1}
-            onChange={(e) => setDraft(e.target.value)} onKeyDown={onComposerKey}
-            placeholder={t("ch.placeholder")} autoComplete="off" spellCheck={false}
-            aria-label={t("ch.placeholder")} aria-describedby="composer-hint"
-          />
-          <button type="submit" className="composer__send" aria-label={t("ch.send")} disabled={!draft.trim()}>
-            <Send width={16} height={16} />
-          </button>
-        </form>
-        <p className="composer__hint" id="composer-hint">{t("ch.composer.hint")}</p>
       </div>
     </div>
   );
