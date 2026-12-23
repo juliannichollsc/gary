@@ -3,7 +3,7 @@
 // navegador de automatización. El "Actualizar CV" re-ingesta para refrescar el contexto.
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, StatusDot, Input, PasswordInput } from "../components/ui";
+import { Button, StatusDot, Input, PasswordInput, Toggle } from "../components/ui";
 import { File } from "../icons";
 import type { ViewId } from "../components/Sidebar";
 import { loadOnboarding, type CvFile } from "../onboarding";
@@ -16,6 +16,9 @@ import {
 } from "../settings";
 import { useToast } from "../toast";
 import { useT, useLang, setLang, LANGS, type Lang } from "../i18n";
+import { EV_SPRITES_TEXT, readEvSprites, applyEvSprites } from "../evSprites";
+import "../uiLang";   // the terminal LMs answer in GARY's interface language (output/gary-lang.md)
+import { PALETTES, PALETTE_TEXT, applyPalette, readPalette, paletteName, previewOf, type Palette, type Preview } from "../palette";
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -187,7 +190,13 @@ export function SettingsView({ onNavigate }: { onNavigate?: (v: ViewId) => void 
         {/* 4) Claves de fuentes opcionales (Jooble) — archivo solo-usuario fuera del proyecto (docs/api-keys.md) */}
         <SourceKeys />
 
-        {/* 5) Idioma */}
+        {/* 5) Paleta de colores (2026-12-23) — oscura + clara por paleta; se recuerda */}
+        <PaletteSection />
+
+        {/* 6) Husky en los avisos del chat (opcional; por defecto íconos) */}
+        <EvSpritesSection />
+
+        {/* 7) Idioma */}
         <section className="settings__section">
           <div className="settings__head">
             <h2>{t("lang.title")}</h2>
@@ -203,6 +212,95 @@ export function SettingsView({ onNavigate }: { onNavigate?: (v: ViewId) => void 
         </section>
       </div>
     </div>
+  );
+}
+
+// Paleta de colores: radios nativos (flechas ←→ / ↑↓ del teclado, lector de pantalla) con una miniatura de cada
+// variante — oscura arriba, clara abajo — pintada con sus propios colores.
+function PaletteThumb({ c, label }: { c: Preview; label: string }) {
+  return (
+    <span className="palthumb" style={{ background: c.bg, borderColor: c.border }} aria-hidden>
+      <span className="palthumb__side" style={{ background: c.sidebar }} />
+      <span className="palthumb__body">
+        <span className="palthumb__line" style={{ background: c.text }} />
+        <span className="palthumb__line palthumb__line--short" style={{ background: c.muted }} />
+        <span className="palthumb__card" style={{ background: c.surface, borderColor: c.border }}>
+          <span className="palthumb__btn" style={{ background: c.accent, color: c.on }}>Aa</span>
+        </span>
+      </span>
+      <span className="palthumb__tag" style={{ color: c.muted }}>{label}</span>
+    </span>
+  );
+}
+function PaletteSection() {
+  const lang = useLang();
+  const tx = PALETTE_TEXT[lang] ?? PALETTE_TEXT.en;
+  const [current, setCurrent] = useState(readPalette);
+  const pick = (p: Palette) => { applyPalette(p.id); setCurrent(p.id); };
+  return (
+    <section className="settings__section">
+      <div className="settings__head">
+        <h2 id="palette-title">{tx.title}</h2>
+        <p>{tx.desc}</p>
+      </div>
+      <div className="palgrid" role="radiogroup" aria-labelledby="palette-title">
+        {PALETTES.map((p) => {
+          const on = p.id === current;
+          return (
+            <label key={p.id} className={`palcard ${on ? "palcard--on" : ""}`}>
+              <input type="radio" name="gary-palette" className="palcard__radio" checked={on} onChange={() => pick(p)} />
+              <span className="palcard__thumbs">
+                <PaletteThumb c={previewOf(p, "dark")} label={tx.dark} />
+                <PaletteThumb c={previewOf(p, "light")} label={tx.light} />
+              </span>
+              <span className="palcard__swatch" aria-hidden>
+                {p.swatch.map((h, i) => <span key={i} style={{ background: h }} />)}
+              </span>
+              <span className="palcard__name">
+                {paletteName(p, lang)}
+                {on && <span className="palcard__current">{tx.current}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// Personalización opcional: el husky animado en las tarjetas de avisos del chat (por defecto, íconos simples).
+function EvSpritesSection() {
+  const lang = useLang();
+  const tx = EV_SPRITES_TEXT[lang] ?? EV_SPRITES_TEXT.en;
+  const [on, setOn] = useState(readEvSprites);
+  return (
+    <section className="settings__section">
+      <div className="settings__head">
+        <h2>{tx.title}</h2>
+        <p>{tx.desc}</p>
+      </div>
+      <div className="settings__control settings__control--row evsprites">
+        <Toggle checked={on} onChange={(v) => { applyEvSprites(v); setOn(v); }} label={tx.label} />
+        <span className="evsprites__label">{tx.label}</span>
+      </div>
+      {/* Vista previa grande: los 4 estados (siempre animados para poder apreciarlos) + una tarjeta de aviso real */}
+      <div className="evsprites__states" aria-hidden>
+        {(["busca", "listo", "pregunta", "pausa"] as const).map((n, i) => (
+          <figure key={n} className="evsprites__state">
+            <img src={`/sprites/${n}.gif`} alt="" width={64} height={64} />
+            <figcaption>{tx.states[i]}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <div className="evsprites__sample" aria-hidden>
+        <div className="evcard evcard--success">
+          <span className="evcard__icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+          </span>
+          <div className="evcard__text"><span className="evcard__title">{tx.sample}</span><span className="evcard__sub">{tx.sampleSub}</span></div>
+        </div>
+      </div>
+    </section>
   );
 }
 

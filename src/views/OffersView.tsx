@@ -16,7 +16,8 @@ import { EmptyState, ErrorState, SkeletonRows } from "../components/states";
 import { FilterMenu } from "../components/FilterMenu";
 import { CvGenModal } from "../components/CvGenModal";
 import { Search, ChevronDown, ChevronRight, File, X, ExternalLink, Info, RowsComfortable, RowsCompact } from "../icons";
-import { useReloadOnFocus } from "../hooks";
+import { useReloadOnFocus, useLivePoll, keepIfSame } from "../hooks";
+import { visibleOffers } from "../offerVisibility";
 import { useToast } from "../toast";
 import { useT } from "../i18n";
 
@@ -207,11 +208,12 @@ export function OffersView({ onPrepareApply, onPrepareInterview, onStartSearch, 
   const reload = useCallback(() => {
     if (!inTauri()) { setLoading(false); return; }
     invoke<Offer[]>("read_offers")
-      .then((o) => { setOffers(o ?? []); setError(null); })
+      .then((o) => { setOffers(keepIfSame(visibleOffers(o))); setError(null); })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
   useReloadOnFocus(reload);
+  useLivePoll(reload);   // búsqueda en curso: los merges de cualquier terminal aparecen sin cambiar de vista
   useEffect(() => {
     if (!loading) return;
     const id = window.setTimeout(() => setSlow(true), 300);

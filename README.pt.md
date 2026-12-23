@@ -25,6 +25,16 @@ Você fornece seu CV uma única vez. A partir daí, o GARY faz por você a parte
 
 Você conversa com o GARY em linguagem natural, e ele trabalha em silêncio, em segundo plano, no seu próprio computador.
 
+## ✨ Novidades da 0.1.9
+
+- **As buscas grandes se dividem em até 3 terminais.** Peça uma busca *Completa* e o GARY abre mais chats por blocos de conexões — o bloco principal no primeiro e "Mais conexões" por região nos outros —, cada um com seu próprio agente. O GARY ajusta a divisão ao seu computador e reabre um terminal se você fechá-lo por engano.
+- **Um só mapa de vagas e uma só linha de métricas**, mesmo com vários terminais; nada se perde quando dois escrevem ao mesmo tempo.
+- **Os tokens são medidos, não estimados.** Cada busca registra os tokens reais de todos os seus terminais.
+- **Vagas antigas expiram.** Uma vaga pendente com mais de 7 dias é ocultada no início e no fim de cada busca (exceto as das páginas de carreira das empresas).
+- **Mais rápido e leve:** os alertas do Gmail são lidos por dia com cache, o agente analisa resumos compactos em vez de arquivos inteiros e as perguntas repetidas dos formulários são respondidas pelo seu perfil antes de pausarem.
+- **Seu estilo:** 13 paletas de cores (escura e clara), 20 aberturas animadas do husky escolhidas ao acaso e um modo opcional "husky nos avisos" (por padrão, ícones simples).
+- **Seu idioma:** a IA que você iniciar no terminal (Claude, Gemini, OpenCode, Codex…) responde no idioma da interface do GARY.
+
 ## ⬇️ Baixar e instalar (sem programar)
 
 Não é desenvolvedor? Você não compila nada. Acesse a **[página de Releases](https://github.com/juliannichollsc/gary/releases/latest)**, baixe `GARY_x.y.z_x64-setup.exe` e dê dois cliques. Por enquanto **apenas Windows**.
@@ -68,6 +78,33 @@ Atualize seu CV (ele é re-ingerido no NotebookLM), inicie/pare o navegador de a
 <p align="center"><img src="docs/assets/screenshots/settings.png" alt="Configurações" width="900"></p>
 
 ---
+
+## 🔌 Conexões e canais
+
+O GARY só mapeia os sites **em que você entrou** em *Conexões*: nunca faz login por você, e um site sem sessão é simplesmente pulado.
+
+| Bloco | Sites |
+|---|---|
+| **Conexões principais** | LinkedIn · Gmail (alertas de vagas de qualquer site) · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover |
+| **Mais conexões · Global** | Torre · Wellfound · Welcome to the Jungle · Tecla · VanHack |
+| **Mais conexões · América Latina** | OCC Mundial · Bumeran · Laborum · Catho · Magneto · ZonaJobs · Multitrabajos · Chiletrabajos · Trabajando · InfoJobs Brasil |
+| **Mais conexões · América Central, América do Norte, Europa, Ásia-Pacífico** | Konzerta · Tecoloco · ZipRecruiter · InfoJobs · StepStone · SEEK · Naukri |
+| **Sem login** | Quadros ATS de milhares de empresas e bolsas públicas (só título, zero tokens de IA) · **Web**: vagas publicadas nas próprias páginas de carreira das empresas, encontradas pela sua IA na sessão · **Web local**: candidaturas espontâneas por e-mail a empregadores da sua cidade (sob pedido, com limite diário) |
+
+Candidatar-se continua sendo com você: o GARY preenche os formulários até o último passo e para. As únicas exceções aprovadas que enviam sozinhas são as candidaturas dentro do Computrabajo, Dice e Hireline e os e-mails do Web local (metade enviada, metade em rascunhos; nunca o mesmo empregador duas vezes em 3 meses).
+
+## 🧪 Beta
+
+- **Mais conexões**: a maioria é verificada com uma regra genérica até que seu primeiro login mapeie a sessão (Torre, Wellfound, Magneto e Welcome to the Jungle já estão mapeadas). Tecla e VanHack só abrem a vaga para você.
+- **Terminais em paralelo**: novos nesta versão; testados ao vivo com três terminais e ainda em ajuste.
+- O envio de e-mails do **Web local** e o modo **husky nos avisos**.
+
+## 🗺️ Próximos passos
+
+- **Perfis temporários** para amigos e família: contexto próprio no NotebookLM, arquivos e abas isolados e exclusão com um clique; nunca se candidata com as suas contas.
+- **Tipo de emprego** no seu perfil (tempo integral, meio período, freelance) com filtros por site e fontes freelance gratuitas (só mapear).
+- Testes ao vivo pendentes de algumas fontes (busca do Indeed com sessão, mais bolsas internacionais) antes de saírem do beta.
+- Design de todas as telas no arquivo do Pencil e relatórios semanais com a avaliação de estratégia do próprio agente.
 
 ## Para desenvolvedores
 
@@ -116,9 +153,8 @@ O GARY existe para ajudar **você** a encontrar o emprego *certo* mais rápido �
 O GARY dá crédito ao [`proyecto26/career-ops`](https://github.com/proyecto26/career-ops) — o projeto de automação de busca de emprego com o qual **escalamos o alcance para um app de desktop completo**, com tudo o que o GARY oferece hoje. Partimos dessa base e levamos seu alcance muito além.
 
 ## Status
-🚧 Desenvolvimento ativo. Construído: shell de desktop, chat-como-terminal (PTY), barra de título personalizada, onboarding (CV → ingestão no NotebookLM → mapa de cargos), mapa de vagas, métricas, configurações (controle do navegador), i18n em 5 idiomas e a camada de comandos em Rust. Pendente: cabeamento completo dos engines sobre CDP — ver `CLAUDE.md` e `docs/career-ops-map.md`.
 
-> **⚠️ Em desenvolvimento.** O GARY ainda está em desenvolvimento e testes ativos. Até agora só foi compilado e testado no **Windows**, em um **ambiente de desenvolvedor** — espere arestas e use a seu próprio critério.
+**v0.1.9** — buscas em paralelo por blocos, tokens medidos, vagas expiradas ocultas, paletas, aberturas aleatórias e o idioma da interface para qualquer IA do terminal. Construído passo a passo a partir das especificações em `docs/specs/`.
 
 ## ⚖️ Isenção de responsabilidade
 
@@ -126,3 +162,7 @@ O GARY é software livre fornecido **"como está", sem garantia de qualquer tipo
 
 ## Licença
 [Apache License 2.0](LICENSE) © 2026 Julián Nicholls ([@jnichollsc](https://github.com/jnichollsc)). Open source — livre para usar, modificar e compartilhar; a licença **exige manter a atribuição** e protege o nome "GARY".
+
+---
+
+📜 Procurando o README anterior? **[Leia a versão anterior](README.old.pt.md)**.

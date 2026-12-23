@@ -1,8 +1,10 @@
 // GARY 🐾 — Intro / splash (spec 00, components.md §E2). The app entry: the desktop-app boot moment.
-// A 16-bit pixel-art loop of the isotipo husky puppy watching a bouncing ball ("LOADING…", public/gary-loading.gif, built by
-// scripts/make-loading-gif.py) plays while the wordmark rises, then we route forward (Onboarding if the user
-// is new, else Chat). GSAP boot wrapped in matchMedia so it honors prefers-reduced-motion (design-system §5).
-import { useRef } from "react";
+// One of 20 boot loops of the husky plays while the wordmark rises — 4 styles (original 16-bit · chibi · pixel isotipo ·
+// flat geometric) × 5 scenes, picked AT RANDOM per launch and never the same as last time (owner request 2026-12-23;
+// public/intro/*, src/intro-gifs.json, built by scripts/make-intro-gifs.py) — then we route forward (Onboarding if the
+// user is new, else Chat). GSAP boot wrapped in matchMedia so it honors prefers-reduced-motion (design-system §5).
+import { useRef, useState } from "react";
+import INTROS from "../intro-gifs.json";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ISOTIPO_SRC } from "../components/ui";
@@ -10,11 +12,23 @@ import { useT } from "../i18n";
 
 gsap.registerPlugin(useGSAP);
 
-const LOADING_GIF = "/gary-loading.gif";
+type Intro = { style: string; scene: string; src: string; ms: number; smooth: boolean };
+const LS_LAST = "gary-intro-last";
+// Random loop, never the previous one (storage may be unavailable → just random).
+function pickIntro(): Intro {
+  const all = INTROS as Intro[];
+  let last = "";
+  try { last = localStorage.getItem(LS_LAST) ?? ""; } catch { /* no storage */ }
+  const pool = all.length > 1 ? all.filter((x) => x.src !== last) : all;
+  const pick = pool[Math.floor(Math.random() * pool.length)] ?? { style: "original", scene: "pelota", src: "/gary-loading.gif", ms: 3360, smooth: false };
+  try { localStorage.setItem(LS_LAST, pick.src); } catch { /* no storage */ }
+  return pick;
+}
 
 export function IntroView({ onEnter }: { onEnter: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const t = useT();
+  const [intro] = useState(pickIntro);
 
   useGSAP(
     () => {
@@ -28,7 +42,7 @@ export function IntroView({ onEnter }: { onEnter: () => void }) {
           .from(".intro__word", { opacity: 0, y: 10, duration: 0.42 }, "-=0.14")
           .from(".intro__tag", { opacity: 0, y: 8, duration: 0.36 }, "-=0.22")
           .from(".intro__sub", { opacity: 0, duration: 0.3 }, "-=0.18")
-          .to({}, { duration: 2.3 }); // let the husky finish its loop before routing forward
+          .to({}, { duration: Math.max(1.6, intro.ms / 1000 - 1.0) }); // let the chosen loop finish before routing forward
       });
 
       // Reduced motion: no movement, just show and route after a short, calm delay.
@@ -45,7 +59,8 @@ export function IntroView({ onEnter }: { onEnter: () => void }) {
   return (
     <div className="intro" ref={root}>
       <div className="intro__center">
-        <img className="intro__loader" src={LOADING_GIF} alt={t("intro.loading")} draggable={false} />
+        <img className={`intro__loader ${intro.smooth ? "intro__loader--smooth" : ""}`} src={intro.src} alt={t("intro.loading")}
+             draggable={false} data-style={intro.style} data-scene={intro.scene} />
         {/* Reduced motion: the static isotipo replaces the animated loop (swapped in CSS). */}
         <span className="intro__mark">
           <img src={ISOTIPO_SRC} alt="" draggable={false} />

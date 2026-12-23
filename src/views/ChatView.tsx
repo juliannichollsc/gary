@@ -23,6 +23,8 @@ import { OfferDrawer, type Offer } from "./OffersView";
 import type { OfferStatus } from "../components/ui";
 import { parseEventLine, splitLines, type ChatEvent } from "../chatEvents";
 import { orphansClosed } from "../pty";
+import { useSidebar } from "../layout";
+import { PALETTE_EVENT } from "../palette";
 import { useBrowserStatus } from "../hooks";
 import { loadSettings, startBrowser } from "../settings";
 import { useToast } from "../toast";
@@ -64,7 +66,9 @@ const monoFont = () => cssVar("--font-mono") || "ui-monospace, monospace";
 // Detección best-effort del agente que el usuario lanza en la terminal: una línea que es EXACTAMENTE el
 // nombre de un CLI soportado (opcionalmente con flags) → ese es el agente activo. Sólo informativo (barra
 // de estado); GARY nunca lanza ni elige el CLI por el usuario.
-const AGENT_RE = /^\s*(claude|gemini|opencode|codex)(\s+-.*)?\s*$/;
+// `claude "…"` / `gemini -i "…"` (arranque con encargo, reparto en paralelo 2026-12-22) también cuentan.
+// Sólo flags o un prompt entre comillas: "claude, ¿qué opinas…?" escrito en el composer no es arrancar un agente.
+const AGENT_RE = /^\s*(claude|gemini|opencode|codex)(\s+(-\S.*|".*"))?\s*$/;
 export function detectAgent(line: string): string | null {
   const m = AGENT_RE.exec(line);
   return m ? m[1] : null;
@@ -83,6 +87,17 @@ const LS_CLI = "gary-cli";
 const readCli = (): CliId => {
   try { const v = localStorage.getItem(LS_CLI); return CLIS.some((c) => c.id === v) ? (v as CliId) : "claude"; } catch { return "claude"; }
 };
+const isCli = (v: unknown): v is CliId => CLIS.some((c) => c.id === v);
+
+// Reparto en paralelo (2026-12-22): una terminal nueva arranca el CLI CON su encargo como prompt inicial (cada CLI
+// tiene su forma; el CLI sigue interactivo). El texto viene de una plantilla i18n + valores validados, y aun así se
+// filtra a una lista blanca: va dentro de comillas en el shell del usuario (bash, zsh, cmd, PowerShell).
+const PROMPT_ARG: Record<CliId, string> = { claude: "", codex: "", gemini: "-i ", opencode: "--prompt " };
+export const shellSafe = (s: string) => s.replace(/[^\p{L}\p{N} .,:()/+_·–—-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 400);
+export const cliCommand = (id: CliId, prompt?: string) => {
+  const p = prompt ? shellSafe(prompt) : "";
+  return p ? `${id} ${PROMPT_ARG[id]}"${p}"` : id;
+};
 
 // Saludo según la hora local (la voz de GARY va en serif).
 const greetingKey = () => {
@@ -98,9 +113,13 @@ const MAX_EVENTS = 3;
 // los eventos pty://data / pty://exit traen {session} y cada vista sólo pinta los suyos. `autoStart` = la terminal
 // nueva teclea sola el último CLI usado ("+ Nueva búsqueda"); `onTitle` / `onAgent` alimentan la lista de Chats.
 export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, onCloseOffer, onOfferAction, onOfferStatus, onNavigate,
-                           autoStart, onTitle, onAgent }: {
+                           autoStart, startCli, initialPrompt, onTitle, onAgent, onParallel, onAttention }: {
   theme: Theme; active?: boolean; seed?: string | null; onSeedConsumed?: () => void;
   autoStart?: boolean; onTitle?: (title: string) => void; onAgent?: (agent: string | null) => void;
+  // Reparto en paralelo: CLI + encargo con los que arranca esta terminal; `onParallel` = T1 pidió repartir;
+  // `onAttention` = un motor de ESTE chat pide algo al usuario mientras el chat no está a la vista.
+  startCli?: string | null; initialPrompt?: string | null;
+  onParallel?: (nonce: string, count: number) => void; onAttention?: (on: boolean) => void;
   offer?: Offer | null; onCloseOffer?: () => void;
   onOfferAction?: (kind: "apply" | "interview", o: Offer) => void;
   onOfferStatus?: (o: Offer, s: OfferStatus) => void;
@@ -114,6 +133,7 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
   const [preflight, setPreflight] = useState(false); // overlay breve al iniciar una búsqueda
   const t = useT();
   const toast = useToast();
+  const sidebarUi = useSidebar();   // la flecha a Conexiones sólo si la barra lateral está a la vista
   // Barra de estado: sesión de la terminal, agente detectado, navegador :9333 y engines en ejecución.
   const [session, setSession] = useState<"starting" | "alive" | "ended" | "error">("starting");
   const [agent, setAgent] = useState<string | null>(null);
@@ -146,11 +166,19 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
   const [lanes, setLanes] = useState<Record<string, { done: number; last: string; tone: ChatEvent["tone"] }>>({});
   const seenEv = useRef(new Map<string, number>());
   const lineRest = useRef("");
+  const claimed = useRef(new Set<string>());
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const pushEvent = (ev: ChatEvent) => {
     const now = Date.now();
     const prev = seenEv.current.get(ev.key);
     if (prev && now - prev < EVENT_TTL) return; // el TUI redibuja la misma línea
     seenEv.current.set(ev.key, now);
+    // Un nonce se reclama UNA vez por chat (el TUI puede volver a pintar la línea pasado el TTL).
+    if (ev.kind === "parallel" && ev.nonce && !claimed.current.has(ev.nonce)) { claimed.current.add(ev.nonce); onParallelRef.current?.(ev.nonce, ev.count ?? 3); }
+    const asks = ev.kind === "needs" || ev.kind === "human" || ev.kind === "login"
+      || (ev.kind === "step" && (ev.status === "paused" || ev.status === "login-needed"));
+    if (asks && !activeRef.current) onAttentionRef.current?.(true);
     if (ev.kind === "step" && ev.lane) {
       setLanes((l) => ({ ...l, [ev.lane!]: { done: (l[ev.lane!]?.done ?? 0) + 1, last: ev.site ?? "", tone: ev.tone } }));
       if (ev.tone === "muted") return; // omitido / nada que hacer: sólo cuenta en la franja de carriles
@@ -158,6 +186,10 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
     if (ev.kind === "machine-ok") { setEvents((es) => es.filter((e) => e.kind !== "machine" && e.kind !== "overload")); return; }
     setEvents((es) => [{ ...ev, at: now }, ...es.filter((e) => e.key !== ev.key)].slice(0, MAX_EVENTS));
   };
+  const onParallelRef = useRef(onParallel);
+  onParallelRef.current = onParallel;
+  const onAttentionRef = useRef(onAttention);
+  onAttentionRef.current = onAttention;
   const pushRef = useRef(pushEvent);
   pushRef.current = pushEvent;
   const scanOutput = (chunk: string) => {
@@ -190,9 +222,21 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
 
   // Abre (o reabre) el shell del sistema en la raíz del proyecto → nueva sesión. Error → estado visible + toast.
   // `gone()` = la vista se desmontó mientras tanto (StrictMode / cerrar el chat): la sesión recién creada se cierra.
+  // Reintento (prueba en vivo 2026-12-23): en dev, StrictMode monta cada chat DOS veces → dos PTY transitorias por chat
+  // nuevo; con T1 + T2 + T3 abriéndose a la vez eran 5 aperturas contra el tope de 3 del core y T2/T3 fallaban. La
+  // duplicada se cierra sola en milisegundos: si el core responde "máximo …", se reintenta (≤8 veces, 0,4–1,6 s).
+  const openWithRetry = async (gone: () => boolean): Promise<number> => {
+    for (let i = 0; ; i++) {
+      try { return await invoke<number>("open_terminal"); }
+      catch (err) {
+        if (i >= 7 || gone() || !/máximo|max/i.test(String(err))) throw err;
+        await new Promise((r) => setTimeout(r, 400 + i * 180));
+      }
+    }
+  };
   const openTerminal = (term: Terminal, fit: FitAddon, gone: () => boolean = () => false) => {
     setSession("starting");
-    return orphansClosed.then(() => invoke<number>("open_terminal"))
+    return orphansClosed.then(() => openWithRetry(gone))
       .then((id) => {
         if (gone()) { invoke("close_terminal", { session: id }); return; }
         sid.current = id;
@@ -209,7 +253,8 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
   };
 
   const writeBanner = (term: Terminal) => {
-    term.writeln(`\x1b[38;2;206;129;45m${translate(getLang(), "ch.banner1")}\x1b[0m`);
+    const [r, g, b] = (cssVar("--accent").match(/[0-9a-f]{2}/gi) ?? ["ce", "81", "2d"]).map((x) => parseInt(x, 16));
+    term.writeln(`\x1b[38;2;${r};${g};${b}m${translate(getLang(), "ch.banner1")}\x1b[0m`);
     term.writeln(translate(getLang(), "ch.banner2"));
     term.writeln(translate(getLang(), "ch.banner3"));
     term.writeln("");
@@ -238,13 +283,14 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
 
   // Engines lanzados por el core (run_engine) → contador en la barra. run_id 0 = aviso del core, no un run.
   useEffect(() => {
-    const unData = listen<{ run_id: number; line?: string }>("engine://data", (e) => {
-      const id = e.payload.run_id;
+    // Rust EngineData/EngineExit son camelCase (`runId`) — leer `run_id` dejaba el contador siempre vacío (juez 2026-12-22).
+    const unData = listen<{ runId: number; line?: string }>("engine://data", (e) => {
+      const id = e.payload.runId;
       if (id) setEngines((s) => (s.has(id) ? s : new Set(s).add(id)));
       if (e.payload.line) { const ev = parseEventLine(e.payload.line); if (ev) pushRef.current(ev); }
     });
-    const unExit = listen<{ run_id: number }>("engine://exit", (e) => {
-      setEngines((s) => { const n = new Set(s); n.delete(e.payload.run_id); return n; });
+    const unExit = listen<{ runId: number }>("engine://exit", (e) => {
+      setEngines((s) => { const n = new Set(s); n.delete(e.payload.runId); return n; });
     });
     return () => { unData.then((f) => f()); unExit.then((f) => f()); };
   }, []);
@@ -343,6 +389,7 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
   // desmontó, así que el agente que corría sigue vivo — sólo re-encuadramos.
   useEffect(() => {
     if (!active) return;
+    onAttentionRef.current?.(false); // el usuario ya está mirando este chat
     const raf = requestAnimationFrame(() => {
       fitRef.current?.fit();
       const term = termRef.current;
@@ -364,6 +411,17 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
     });
     return () => cancelAnimationFrame(raf);
   }, [theme]);
+  // Paleta nueva (Ajustes → Paleta de colores): los tokens cambian sin cambiar `theme` → mismo re-pintado.
+  useEffect(() => {
+    const repaint = () => requestAnimationFrame(() => {
+      const term = termRef.current;
+      if (!term) return;
+      term.options.theme = xtermTheme();
+      term.refresh(0, term.rows - 1);
+    });
+    window.addEventListener(PALETTE_EVENT, repaint);
+    return () => window.removeEventListener(PALETTE_EVENT, repaint);
+  }, []);
 
   // Vigila la salida mientras está ocupado → apaga "pensando" cuando el PTY se queda quieto.
   useEffect(() => {
@@ -413,10 +471,10 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
   };
 
   // Iniciar el agente = teclear su nombre en la terminal (igual que si el usuario lo escribiera) → detectAgent lo ve.
-  const startAgent = (id: CliId = cli) => {
+  const startAgent = (id: CliId = cli, prompt?: string | null) => {
     try { localStorage.setItem(LS_CLI, id); } catch { /* sin storage: sólo esta sesión */ }
     setCli(id);
-    send(id);
+    send(cliCommand(id, prompt ?? undefined));
   };
 
   // "+ Nueva búsqueda": en cuanto el shell está vivo, teclea el último CLI usado (una sola vez por chat).
@@ -424,7 +482,7 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
   useEffect(() => {
     if (!autoStart || autoStarted.current || session !== "alive" || agentRef.current) return;
     // deja que el shell pinte su prompt; la marca va DENTRO del timeout (StrictMode re-ejecuta el efecto en dev)
-    const id = window.setTimeout(() => { autoStarted.current = true; startAgent(); }, 250);
+    const id = window.setTimeout(() => { autoStarted.current = true; startAgent(isCli(startCli) ? startCli : cli, initialPrompt); }, 250);
     return () => clearTimeout(id);
   }, [autoStart, session]);
 
@@ -472,10 +530,12 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
       case "machine": return { title: t("ev.machine"), sub: ev.detail };
       case "overload": return { title: t("ev.overload"), sub: ev.detail };
       case "tabs": return { title: t("ev.tabs"), sub: undefined };
+      case "parallel": return { title: t("ev.parallel").replace("{n}", String(ev.count ?? 3)), sub: t("ev.parallel.sub") };
+      case "goal": return { title: t("ev.goal"), sub: ev.detail, action: { label: t("ev.viewOffers"), run: () => onNavigate?.("offers") } };
       default: return { title: "", sub: undefined };
     }
   };
-  const laneIds = (["a", "b", "c"] as const).filter((l) => lanes[l]);
+  const laneIds = (["a", "b", "c", "d", "m1", "m2"] as const).filter((l) => lanes[l]);
 
   // Sin agente, las sugerencias irían al shell pelado ("command not found"): en su lugar, el paso 1 = iniciar el agente.
   const cliLabel = CLIS.find((c) => c.id === cli)?.label ?? "Claude";
@@ -655,7 +715,26 @@ export function ChatView({ theme, active = true, seed, onSeedConsumed, offer, on
               </p>
             </div>
           )}
+          {/* Recordatorio (owner 2026-12-23): solo se mapea lo que tiene sesión iniciada → conectar según el alcance deseado */}
+          {home && (
+            <p className="chat__conntip">
+              {t("ch.home.conntip")}{" "}
+              <button type="button" className="chat__showterm" onClick={() => window.dispatchEvent(new Event(OPEN_CONNS_EVENT))}>
+                {t("ch.home.conntip.open")}
+              </button>
+            </p>
+          )}
           {home && <p className="chat__guard">{t("ch.guard")}</p>}
+          {/* Flecha hacia el botón Conexiones de la barra lateral (owner 2026-12-23): dónde conectar lo que quieres mapear */}
+          {home && sidebarUi.available && sidebarUi.open && (
+            <button type="button" className="chat__connarrow" onClick={() => window.dispatchEvent(new Event(OPEN_CONNS_EVENT))}
+                    aria-label={t("ch.home.conntip.open")}>
+              <svg width="64" height="28" viewBox="0 0 64 28" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M60 4C42 4 24 9 8 22" /><path d="M8 22l10-1M8 22l3-9" />
+              </svg>
+              <span>{t("ch.home.conntip.open")}</span>
+            </button>
+          )}
         </div>
 
         {offer && (

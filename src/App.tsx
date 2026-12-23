@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Sidebar, MAX_CHATS, type ViewId, type ChatMeta } from "./components/Sidebar";
 import { ChatView } from "./views/ChatView";
 import { SettingsView } from "./views/SettingsView";
@@ -16,6 +17,7 @@ import { useTutorial } from "./tutorial";
 import { TutorialOverlay } from "./components/TutorialOverlay";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { loadOnboarding } from "./onboarding";
+import { visibleOffers } from "./offerVisibility";
 import { loadSettings, startBrowser } from "./settings";
 import { useTheme } from "./theme";
 import { useSidebar, setSidebarAvailable, setAppReady, toggleSidebar } from "./layout";
@@ -110,6 +112,9 @@ function AppShell() {
   const openChat = (key: number) => { setActiveChat(key); setView("chat"); };
   // Cerrar = desmontar su ChatView → mata su shell y el agente. Siempre queda al menos un chat.
   const closeChat = (key: number) => {
+    // A worker of a parallel hunt: tell the session it left (T1's runner reports it, --reopen opens it again).
+    const par = chats.find((c) => c.key === key)?.par;
+    if (par === 2 || par === 3) invoke("run_engine", { name: "hunt-parallel", args: ["--left", String(par)] }).catch(() => {});
     const rest = chats.filter((c) => c.key !== key);
     if (!rest.length) {
       const fresh = ++chatSeq.current;
@@ -121,6 +126,62 @@ function AppShell() {
     if (key === activeChat) setActiveChat(rest[rest.length - 1].key);
   };
   const patchChat = (key: number, p: Partial<ChatMeta>) => setChats((cs) => cs.map((c) => (c.key === key ? { ...c, ...p } : c)));
+
+  // Reparto en paralelo (2026-12-22, engines/hunt-parallel.mjs): T1 imprime `⇶ GARY-PARALLEL {nonce}` → la app RECLAMA
+  // la sesión (el motor valida el nonce contra el archivo que sólo él escribe y ajusta el reparto a los chats libres) y
+  // abre una terminal por trabajador, que arranca el MISMO CLI de T1 con su encargo. Cada terminal es su propio agente
+  // (contexto propio), no un sub-agente de T1. Nada se abre si el motor no lo confirma.
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  const parallelSeen = useRef(new Set<string>());
+  const startParallel = async (fromKey: number, nonce: string) => {
+    if (parallelSeen.current.has(nonce)) return;
+    parallelSeen.current.add(nonce);
+    const free = MAX_CHATS - chatsRef.current.length;
+    const lines: { runId: number; line?: string }[] = [];
+    let runId = -1, settle: (v: string | null) => void = () => {};
+    const done = new Promise<string | null>((r) => { settle = r; });
+    const pick = () => { const l = lines.find((x) => x.runId === runId && x.line?.startsWith("GARY-PARALLEL-CLAIMED ")); if (l) settle(l.line!); };
+    const un = await listen<{ runId: number; name: string; line?: string }>("engine://data", (e) => {
+      if (e.payload.name !== "hunt-parallel") return;
+      lines.push(e.payload); pick();
+    });
+    const timer = window.setTimeout(() => settle(null), 20000);
+    try {
+      runId = await invoke<number>("run_engine", { name: "hunt-parallel", args: ["--claim", nonce, "--slots", String(Math.max(0, free))] });
+      pick();
+      const line = await done;
+      let res: { row?: string; workers?: { t: number; lanes: string[]; web: boolean }[]; error?: string } = {};
+      try { res = JSON.parse((line ?? "").slice("GARY-PARALLEL-CLAIMED ".length)); } catch { /* sin respuesta */ }
+      const workers = (res.workers ?? []).filter((w) => (w.t === 2 || w.t === 3) && w.lanes.every((l) => /^[abc]$/.test(l)));
+      const row = /^[\w:.-]{1,40}$/.test(res.row ?? "") ? res.row! : ""; // same rule as hunt-parallel --row
+      if (!workers.length || !row) {
+        toast.show({ type: free > 0 ? "warning" : "info", message: res.error ? `${t("par.failed")}: ${res.error}` : t("par.noslots") });
+        return;
+      }
+      const cli = chatsRef.current.find((c) => c.key === fromKey)?.agent ?? null;
+      const opened = workers.map((w) => {
+        const lanes = w.lanes.map((l) => l.toUpperCase()).join(" + ") + (w.web ? " + Web" : "");
+        return { key: ++chatSeq.current, autoStart: true, agent: null, cli, par: w.t,
+                 title: t("par.title").replace("{t}", String(w.t)).replace("{lanes}", lanes),
+                 prompt: t("par.prompt").replace("{row}", row).replace(/\{t\}/g, String(w.t)).replace("{lanes}", lanes) } as ChatMeta;
+      });
+      // T1 = el chat donde se pidió la búsqueda (cuenta dentro del tope de 3): se renombra para que se vea cuál es.
+      const t1 = chatsRef.current.find((c) => c.key === fromKey)?.title;
+      patchChat(fromKey, { title: `T1 · ${t1 && !/^T1 · /.test(t1) ? t1 : "A + D"}` });
+      // De a una (prueba en vivo 2026-12-23): abrir T2 y T3 a la vez multiplicaba las aperturas de terminal.
+      for (const [i, o] of opened.entries()) {
+        if (i) await new Promise((r) => setTimeout(r, 1500));
+        setChats((cs) => (cs.length >= MAX_CHATS ? cs : [...cs, o]));
+      }
+      toast.show({ type: "success", message: t("par.opened").replace("{list}", opened.map((o) => o.title).join(" · ")) });
+    } catch (e) {
+      toast.show({ type: "danger", message: `${t("par.failed")}: ${e}` });
+    } finally {
+      window.clearTimeout(timer);
+      un();
+    }
+  };
 
   // Búsqueda concreta a mostrar en Métricas (clic en "Búsquedas recientes" de la sidebar).
   const [metricsFocus, setMetricsFocus] = useState<string | null>(null);
@@ -153,7 +214,7 @@ function AppShell() {
     return () => window.removeEventListener("keydown", onKey, true);
   });
   useEffect(() => {
-    if (paletteOpen) invoke<Offer[]>("read_offers").then((o) => setPaletteOffers(o ?? [])).catch(() => setPaletteOffers([]));
+    if (paletteOpen) invoke<Offer[]>("read_offers").then((o) => setPaletteOffers(visibleOffers(o))).catch(() => setPaletteOffers([]));
   }, [paletteOpen]);
 
   // Leave the splash once (skip button or boot animation end). Returning users land on Chat; new users
@@ -279,6 +340,9 @@ function AppShell() {
             return (
               <div key={c.key} className="chatslot" hidden={!on}>
                 <ChatView theme={theme} active={effView === "chat" && on} autoStart={c.autoStart}
+                          startCli={c.cli} initialPrompt={c.prompt}
+                          onParallel={(nonce) => startParallel(c.key, nonce)}
+                          onAttention={(attention) => { if (!!c.attention !== attention) patchChat(c.key, { attention }); }}
                           seed={on ? applySeed : null} onSeedConsumed={() => setApplySeed(null)}
                           offer={on ? chatOffer : null} onCloseOffer={() => setChatOffer(null)} onNavigate={navigate}
                           onOfferStatus={chatOfferStatus}

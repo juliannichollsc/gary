@@ -85,6 +85,16 @@ with a pulsing dot. Status is **never color-only**: dot + glyph (check / x / spi
 
 ---
 
+### 1.6 User palettes (Ajustes → "Paleta de colores", 2026-12-23)
+The stone + amber tokens above are the **default palette ("GARY")**. The user can pick one of 12 more palettes
+(`src/palette.ts`); each one has a **dark and a light variant** (the theme toggle still picks which) and the choice is
+remembered (`localStorage gary-palette`, applied at boot). A palette is a few SEEDS per mode (darkest/lightest base, a
+tint, the text ink, the accent); every other color token is DERIVED with guaranteed minimums — text ≥12:1, secondary
+≥7:1, muted ≥4.6:1 and accent-as-text ≥4.6:1 against bg + surfaces, ink on the accent fill ≥4.5:1 (the fill is nudged
+if no ink reaches it), visible borders. Rules live in a `<style id="gary-palettes">` with `:root[data-palette=…]`
+selectors (more specific than tokens.css), so a theme switch stays pure CSS. Status colors (success/warning/danger),
+type, spacing, radius and motion never change with the palette. Components keep referencing tokens only — never hex.
+
 ## 2. Typography
 
 Pairing chosen for a friendly-but-precise product (`font-pairing`, `weight-hierarchy`). All three are

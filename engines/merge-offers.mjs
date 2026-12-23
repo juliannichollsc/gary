@@ -13,9 +13,16 @@
 //         sum of the columns (invariants: sum == real, real ≤ total — a violation is printed, never hidden).
 //   node engines/merge-offers.mjs --metrics --session <prefix> [--set Canal=N …] [--add Canal=N …] [--total N] [--tokens N] [--model M]
 //       Columns = the fixed SOURCES, then any other channel (`--add Torre=2`, a row with channel "Torre") as its own column.
-//   node engines/merge-offers.mjs --expire [--days 7]   title-only rows (ATS · Bolsas · LinkedIn solo tarjeta) still `[ ]`
-//         whose `filt:` date is older than N days → `[x] … — fuera de la ventana de 7 días` (CANAL Web is never touched).
-import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
+//   node engines/merge-offers.mjs --expire [--days 7]   EVERY pending `[ ]` row older than N days (owner 2026-12-23; was:
+//         title-only rows) → `[x] … — fuera de la ventana de 7 días`, hidden by the app (CANAL Web / Web local never touched).
+// PARALLEL HUNT (2026-12-22, engines/hunt-parallel.mjs): up to 3 GARY terminals merge into the SAME stores at once →
+//   every read-modify-write runs under the `hunt-stores` mutex and is written atomically (tmp + rename); `--session auto`
+//   = the active session's row; `--add-tokens N` / `--add-total N` ADD this terminal's share (never overwrite another
+//   terminal's); a second model is joined into the row (`claude-x+gemini-y`); when the session has a goal and the row's
+//   `real` reaches it → `🎯 HUNT-GOAL-REACHED` (every lane runner then starts no new engine).
+import { readFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
+import { withFileLock, writeAtomic, resolveSessionRow, activeSession, updateSession, readSession } from './_hunt-session.mjs';
+import { measure } from './hunt-tokens.mjs';
 
 const argv = process.argv.slice(2);
 const arg = (k, d = '') => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d; };
@@ -106,7 +113,7 @@ export function formatRow(r) {
   return { line: `- ${r.date} — ${r.model} — tokens=${r.tokens} — total=${r.total} — real=${real} — ${by}${r.extra?.length ? ` — ${r.extra.join(' — ')}` : ''}`, real };
 }
 
-export function updateMetrics(text, { session, set = {}, add = {}, total, tokens, model }) {
+export function updateMetrics(text, { session, set = {}, add = {}, total, tokens, model, addTokens, addTotal }) {
   const lines = text.split('\n');
   let h = lines.findIndex((l) => /^## Hunts\s*$/i.test(l.trim()));
   if (h < 0) { lines.push('', '## Hunts'); h = lines.length - 1; }
@@ -117,23 +124,46 @@ export function updateMetrics(text, { session, set = {}, add = {}, total, tokens
   for (const [s, v] of Object.entries(add)) r.by[s] = (r.by[s] || 0) + v;
   if (total != null) r.total = total;
   if (tokens != null) r.tokens = tokens;
-  if (model) r.model = model;
+  if (addTotal) r.total += addTotal;
+  if (addTokens) r.tokens += addTokens;
+  if (model) r.model = joinModel(r.model, model);
   const { line, real } = formatRow(r);
   if (i >= 0) lines[i] = line; else { let end = lines.length; while (end > h + 1 && !lines[end - 1].trim()) end--; lines.splice(end, 0, line); i = end; }
   const warn = real > r.total ? `⚠ METRICS: real=${real} > total=${r.total} on ${session} — pass --total with the jobs scanned` : '';
   return { text: lines.join('\n'), line, warn };
 }
 
+// Several terminals may run different models on one hunt row → keep each once ("unknown" is replaced, never kept).
+export function joinModel(cur, next) {
+  const have = String(cur || '').split('+').map((m) => m.trim()).filter((m) => m && m !== 'unknown');
+  const add = String(next || '').trim();
+  if (add && !have.includes(add)) have.push(add);
+  return have.join('+') || 'unknown';
+}
+
+// Owner decision 2026-12-23: EVERY pending offer older than N days expires (not only the title-only rows) — at the start
+// (hunt-parallel --plan) and at the end (--end / --expire) of each hunt; the app HIDES them. CANAL Web and Web local are
+// never touched (a role still listed on the employer's portal is open; Web local rows are e-mails). Only `[ ]` rows:
+// applied / flagged / active / hired / rejected are never expired. The row's date = its posting date ("publicada
+// YYYY-MM-DD") › its mapping date (`filt: YYYY-MM-DD`) › the latest other date on the row (never an "intento" date);
+// a row without any date is left alone. Format kept: `[x] … — fuera de la ventana de N días` (the app reads that tag).
+export function rowDate(line) {
+  const posted = line.match(/publicad[ao]:?\s*(\d{4}-\d{2}-\d{2})/i) || line.match(/posted:?\s*(\d{4}-\d{2}-\d{2})/i);
+  if (posted) return posted[1];
+  const filt = line.match(/filt:\s*(\d{4}-\d{2}-\d{2})/);
+  if (filt) return filt[1];
+  const other = [...line.matchAll(/(\S*)\s*(\d{4}-\d{2}-\d{2})/g)].filter((m) => !/intento/i.test(m[1])).map((m) => m[2]).sort();
+  return other.at(-1) || null;
+}
 export function expireRows(text, days = 7, now = today) {
   const lines = text.split('\n');
   let sec = '', n = 0;
   for (let i = 0; i < lines.length; i++) {
     if (/^## /.test(lines[i])) { sec = fold(lines[i]); continue; }
     if (!/^- \[ \]/.test(lines[i]) || /canal web/.test(sec)) continue;
-    const titleOnly = /canal (ats|bolsas)|solo tarjeta/.test(sec) || /_\((ats|bolsa|linkedin): solo/i.test(lines[i]);
-    const m = lines[i].match(/filt:\s*(\d{4}-\d{2}-\d{2})/);
-    if (!titleOnly || !m) continue;
-    const age = Math.floor((Date.parse(now) - Date.parse(m[1])) / 864e5);
+    const d = rowDate(lines[i]);
+    if (!d) continue;
+    const age = Math.floor((Date.parse(now) - Date.parse(d)) / 864e5);
     if (age > days) { lines[i] = lines[i].replace(/^- \[ \]/, '- [x]') + ` — fuera de la ventana de ${days} días`; n++; }
   }
   return { text: lines.join('\n'), expired: n };
@@ -141,35 +171,77 @@ export function expireRows(text, days = 7, now = today) {
 
 const backup = (f) => { mkdirSync('output', { recursive: true }); copyFileSync(f, `output/${f.split('/').pop()}.bak-merge`); };
 const kv = (list) => Object.fromEntries(list.map((s) => s.split('=')).filter(([k, v]) => isColumn(k) && /^-?\d+$/.test(v)).map(([k, v]) => [colName(k), +v]));
+const save = (f, text) => { if (existsSync(f)) backup(f); writeAtomic(f, text); };
+
+// Goal of the parallel session (0 / none = no cap): stamped once, printed on every merge after it is reached.
+function goalCheck(session, line) {
+  const s = activeSession();
+  if (!s || s.row !== session || !(s.goal > 0)) return;
+  const real = parseRow(line.slice(0))?.real ?? 0;
+  if (real < s.goal) { console.log(`goal: ${real}/${s.goal} offers mapped`); return; }
+  if (DRY) { console.log(`goal: ${real}/${s.goal} — would be reached (dry run: nothing stamped, no marker)`); return; }
+  if (!s.goalReachedAt) updateSession(s.date, (x) => ({ ...x, goalReachedAt: new Date().toISOString() }));
+  console.log(`🎯 HUNT-GOAL-REACHED ${real}/${s.goal} — start NO new engine in any terminal; the running ones finish their step, merge and stop.`);
+}
+
+// Tokens of the hunt SO FAR, measured at every merge (owner 2026-12-23: after each mapping the metrics must add up, all
+// terminals included): the CLI transcripts since the hunt started — the parallel session's start, else the row's own
+// local date-time. Measured → it REPLACES any reported value (no double count); not measurable (another CLI) → the
+// agent's --tokens / --add-tokens stand.
+function measuredSoFar(row) {
+  if (!row) return null;
+  let since = null, until;
+  try {   // the parallel session of that row (its file is named by the row's local date), closed or not
+    const s = readSession(String(row).slice(0, 10));
+    if (s && s.row === row) { since = s.createdAt; if (s.status === 'done' && s.endedAt) until = s.endedAt; }
+  } catch {}
+  if (!since) { const d = new Date(row); if (!Number.isNaN(d.getTime())) since = d.toISOString(); }
+  if (!since) return null;
+  try { const m = measure({ since, ...(until ? { until } : {}) }); return m.measured ? m : null; } catch { return null; }
+}
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
-  const session = arg('--session', '');
+  const session = resolveSessionRow(arg('--session', ''));
   const num = (k) => (arg(k, '') !== '' ? parseInt(arg(k), 10) : undefined);
+  const used = DRY ? null : measuredSoFar(session);
+  if (used) console.log(`tokens (measured so far): ${used.tokens} · ${used.sessions} session(s) · ${used.models.join('+')}`);
+  const metricsOpts = () => ({ session, total: num('--total'), addTotal: num('--add-total'),
+    tokens: used ? used.tokens : num('--tokens'), addTokens: used ? undefined : num('--add-tokens'),
+    model: used ? used.models.join('+') : arg('--model', '') });
+  const metricsOut = (m) => { console.log(`metrics: ${m.line}`); if (m.warn) console.log(m.warn); goalCheck(session, m.line); };
   if (arg('--rows')) {
     const rows = JSON.parse(readFileSync(arg('--rows'), 'utf8')).rows || [];
     if (!existsSync(MAP)) { console.error(`⛔ ${MAP} missing — instantiate it from data/offers-master.md.example first.`); process.exit(2); }
-    const { text, added, dup } = mergeRows(readFileSync(MAP, 'utf8'), rows);
-    console.log(`offers map: +${added.length} rows · ${dup.length} skipped${dup.length ? ` (${dup.slice(0, 5).map((d) => `${d.company || '?'}: ${d.why}`).join('; ')}${dup.length > 5 ? '…' : ''})` : ''}`);
-    if (!DRY && added.length) { backup(MAP); writeFileSync(MAP, text); }
-    if (session) {
-      const add = {};
-      for (const r of added) if (isColumn(r.channel) && [' ', 'x', undefined, ''].includes(r.status)) { const c = colName(r.channel); add[c] = (add[c] || 0) + 1; }
-      const m = updateMetrics(existsSync(MET) ? readFileSync(MET, 'utf8') : '', { session, add, total: num('--total'), tokens: num('--tokens'), model: arg('--model', '') });
-      console.log(`metrics: ${m.line}`); if (m.warn) console.log(m.warn);
-      if (!DRY) { if (existsSync(MET)) backup(MET); writeFileSync(MET, m.text); }
-    }
+    let m = null;
+    withFileLock('hunt-stores', () => {                    // read INSIDE the lock: another terminal may have just merged
+      const { text, added, dup } = mergeRows(readFileSync(MAP, 'utf8'), rows);
+      console.log(`offers map: +${added.length} rows · ${dup.length} skipped${dup.length ? ` (${dup.slice(0, 5).map((d) => `${d.company || '?'}: ${d.why}`).join('; ')}${dup.length > 5 ? '…' : ''})` : ''}`);
+      if (!DRY && added.length) save(MAP, text);
+      if (session) {
+        const add = {};
+        for (const r of added) if (isColumn(r.channel) && [' ', 'x', undefined, ''].includes(r.status)) { const c = colName(r.channel); add[c] = (add[c] || 0) + 1; }
+        m = updateMetrics(existsSync(MET) ? readFileSync(MET, 'utf8') : '', { ...metricsOpts(), add });
+        if (!DRY) save(MET, m.text);
+      }
+    });
+    if (m) metricsOut(m);
   } else if (argv.includes('--metrics')) {
-    if (!session) { console.error('--metrics needs --session <hunt row prefix>'); process.exit(1); }
-    const m = updateMetrics(existsSync(MET) ? readFileSync(MET, 'utf8') : '', { session, set: kv(all('--set')), add: kv(all('--add')), total: num('--total'), tokens: num('--tokens'), model: arg('--model', '') });
-    console.log(`metrics: ${m.line}`); if (m.warn) console.log(m.warn);
-    if (!DRY) { if (existsSync(MET)) backup(MET); writeFileSync(MET, m.text); }
+    if (!session) { console.error('--metrics needs --session <hunt row prefix | auto>'); process.exit(1); }
+    const m = withFileLock('hunt-stores', () => {
+      const r = updateMetrics(existsSync(MET) ? readFileSync(MET, 'utf8') : '', { ...metricsOpts(), set: kv(all('--set')), add: kv(all('--add')) });
+      if (!DRY) save(MET, r.text);
+      return r;
+    });
+    metricsOut(m);
   } else if (argv.includes('--expire')) {
     const days = parseInt(arg('--days', '7'), 10) || 7;
-    const { text, expired } = expireRows(readFileSync(MAP, 'utf8'), days);
-    console.log(`expired ${expired} title-only rows older than ${days} days${DRY ? ' (dry run)' : ''}`);
-    if (!DRY && expired) { backup(MAP); writeFileSync(MAP, text); }
+    withFileLock('hunt-stores', () => {
+      const { text, expired } = expireRows(readFileSync(MAP, 'utf8'), days);
+      console.log(`expired ${expired} pending rows older than ${days} days${DRY ? ' (dry run)' : ''}`);
+      if (!DRY && expired) save(MAP, text);
+    });
   } else {
-    console.error('usage: merge-offers.mjs --rows <file.json> [--session <prefix>] | --metrics --session <prefix> [--set Canal=N] [--add Canal=N] | --expire [--days 7]');
+    console.error('usage: merge-offers.mjs --rows <file.json> [--session <prefix>|auto] [--add-total N --add-tokens N --model M] | --metrics --session <prefix>|auto [--set Canal=N] [--add Canal=N] | --expire [--days 7]');
     process.exit(1);
   }
 }

@@ -21,6 +21,17 @@ export function useReloadOnFocus(load: () => void): void {
   }, [load]);
 }
 
+// Búsqueda en curso (2026-12-23): los motores y los agentes de OTRAS terminales escriben el mapa y las métricas sin que
+// esta ventana pierda el foco → recarga periódica mientras la ventana está a la vista (lecturas locales baratas). Con
+// keepIfSame el estado sólo cambia si los datos cambiaron (sin re-render ni animaciones cada 15 s).
+export function useLivePoll(load: () => void, ms = 15000): void {
+  useEffect(() => {
+    const id = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, ms);
+    return () => clearInterval(id);
+  }, [load, ms]);
+}
+export const keepIfSame = <N,>(next: N) => <P,>(prev: P): P | N => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+
 // Estado del navegador de automatización (:9333), sondeado mientras `enabled`. Lo comparten la barra de
 // estado del Chat y la sección Conexiones para mostrar el mismo "Activo / Detenido" y ofrecer "Iniciar".
 // Sondeo barato (browser_status es un TCP connect local); 5 s basta para reflejar un cierre manual.

@@ -90,7 +90,7 @@ export const splitHunts = (d: MetricsData): { current: MetricsData; previous: Me
 });
 
 // ---------- Rendimiento del hunt (Rust `read_hunt_runs` ← output/hunt/state-*.json + advice-*.json) ----------
-export type StepStatus = "ok" | "blocked" | "login-needed" | "advisor-skip" | "nothing-to-do" | "error" | "paused" | "budget"
+export type StepStatus = "ok" | "blocked" | "login-needed" | "advisor-skip" | "goal-skip" | "nothing-to-do" | "error" | "paused" | "budget"
   | "running" | "waiting" | "site-busy" | "over-budget" | "overload" | (string & {});
 export type HuntStep = { id: string; channel: string; status: StepStatus; minutes: number; startedAt: string; endedAt: string; exit: number | null; why?: string };
 export type LaneRun = { date: string; lane: string; steps: HuntStep[] };

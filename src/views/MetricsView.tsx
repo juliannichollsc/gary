@@ -20,7 +20,8 @@ import {
 } from "../metrics";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/states";
 import { SegmentedControl, StatusBox } from "../components/ui";
-import { useReloadOnFocus } from "../hooks";
+import { useReloadOnFocus, useLivePoll, keepIfSame } from "../hooks";
+import { visibleOffers } from "../offerVisibility";
 import { useT } from "../i18n";
 import "../styles/metrics.css";
 
@@ -47,12 +48,13 @@ export function MetricsView({ onStartSearch, focusHunt, onFocusHunt }: {
   // Recarga al entrar y al recuperar foco: el agente pudo APPENDear un hunt, el runner terminar un paso o
   // hunt-report.mjs escribir el informe de la semana.
   const reload = useCallback(() => {
-    loadMetrics().then(setData);
-    loadHuntRuns().then((r) => setRuns(r.ok ? { data: r.data } : { error: r.error }));
-    listReports().then((r) => setReports(r.ok ? { data: r.data } : { error: r.error }));
-    invoke<Offer[]>("read_offers").then((d) => setOffers({ data: d }), (e) => setOffers({ error: String(e) }));
+    loadMetrics().then((d) => setData(keepIfSame(d)));
+    loadHuntRuns().then((r) => setRuns(keepIfSame(r.ok ? { data: r.data } : { error: r.error })));
+    listReports().then((r) => setReports(keepIfSame(r.ok ? { data: r.data } : { error: r.error })));
+    invoke<Offer[]>("read_offers").then((d) => setOffers(keepIfSame({ data: visibleOffers(d) })), (e) => setOffers({ error: String(e) }));
   }, []);
   useReloadOnFocus(reload);
+  useLivePoll(reload);   // la fila de la búsqueda en curso y los tiempos de los carriles se actualizan solos
 
   const labels: Record<Tab, string> = { offers: t("me.tab.offers"), applied: t("me.tab.applied"), perf: t("me.tab.perf"), reports: t("me.tab.reports") };
 
@@ -263,7 +265,7 @@ function MismatchWarn({ h }: { h: Hunt }) {
 // ---------- Rendimiento (hunt-runner) ----------
 const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "muted"> = {
   ok: "success", blocked: "danger", error: "danger", overload: "danger", "login-needed": "warning", paused: "warning",
-  budget: "warning", "advisor-skip": "muted", "nothing-to-do": "muted", running: "info", waiting: "info",
+  budget: "warning", "advisor-skip": "muted", "goal-skip": "muted", "nothing-to-do": "muted", running: "info", waiting: "info",
 };
 const VERDICT_TONE: Record<string, "success" | "warning" | "danger" | "info" | "muted"> = { run: "success", "local-only": "info", rotate: "warning", skip: "muted" };
 

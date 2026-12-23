@@ -1,5 +1,10 @@
 // Offline test for engines/merge-offers.mjs (0 tokens, no files touched): node engines/merge-offers.test.mjs
-import { urlKey, rowLine, mergeRows, updateMetrics, expireRows, parseRow } from './merge-offers.mjs';
+import { urlKey, rowLine, mergeRows, updateMetrics, expireRows, parseRow, joinModel, rowDate } from './merge-offers.mjs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 let fail = 0;
 const eq = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fail++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ` → got ${JSON.stringify(got)} want ${JSON.stringify(want)}`}`); };
 
@@ -35,6 +40,45 @@ eq('metrics: an extra column survives later updates, order kept', [u.line.endsWi
 
 const ex = expireRows(m.text, 7, '2026-12-17');
 eq('expire: old title-only row → [x], fresh one and Web untouched', [ex.expired, /- \[x\] \*\*Gh\*\*.*fuera de la ventana de 7 días$/m.test(ex.text), /- \[ \] \*\*B\*\*/.test(ex.text), /- \[ \] \*\*W\*\*/.test(ex.text)], [1, true, true, true]);
+
+// Parallel hunt (2026-12-22): tokens/total ADD per terminal, models joined once.
+u = updateMetrics(MET, { session: '2026-12-17T10:30', addTokens: 50, addTotal: 7, model: 'gemini-x' });
+eq('metrics: --add-tokens/--add-total add, model joined', [parseRow(u.line).tokens, parseRow(u.line).total, parseRow(u.line).model], [150, 57, 'm+gemini-x']);
+eq('joinModel: unknown replaced, no duplicates', [joinModel('unknown', 'a'), joinModel('a+b', 'a'), joinModel('a', '')], ['a', 'a+b', 'a']);
+
+// 6 terminals merging AT THE SAME TIME into the same stores (temp dir — the real data/ is never touched):
+// without the hunt-stores mutex the last writer wins and rows / metric counts are lost.
+const dir = mkdtempSync(path.join(tmpdir(), 'gary-merge-'));
+const ENGINE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-offers.mjs');
+mkdirSync(path.join(dir, 'data'), { recursive: true });
+writeFileSync(path.join(dir, 'data/offers-master.md'), '# map\n\n## CANAL D — Himalayas\n\n## CANAL Web\n');
+writeFileSync(path.join(dir, 'data/metrics.md'), '## Hunts\n');
+const N = 6, PER = 5;
+await Promise.all(Array.from({ length: N }, (_, w) => {
+  const rows = Array.from({ length: PER }, (_, i) => ({ channel: 'Himalayas', status: ' ', company: `C${w}-${i}`, role: 'Dev', score: 4, url: `https://himalayas.app/jobs/w${w}-${i}` }));
+  writeFileSync(path.join(dir, `rows-${w}.json`), JSON.stringify({ rows }));
+  return new Promise((res) => spawn(process.execPath, [ENGINE, '--rows', `rows-${w}.json`, '--session', '2026-12-22T10:00', '--add-tokens', '10'], { cwd: dir, stdio: 'ignore' }).on('close', res));
+}));
+const mapRows = readFileSync(path.join(dir, 'data/offers-master.md'), 'utf8').split('\n').filter((l) => l.startsWith('- [ ]')).length;
+const row = parseRow(readFileSync(path.join(dir, 'data/metrics.md'), 'utf8').split('\n').find((l) => l.startsWith('- 2026-12-22T10:00')) || '');
+eq('parallel merge: no row and no count lost (6 writers at once)', [mapRows, row?.by.Himalayas, row?.tokens], [N * PER, N * PER, N * 10]);
+rmSync(dir, { recursive: true, force: true });
+
+// Owner decision 2026-12-23: every pending row >7 days expires (not only title-only), Web / Web local never.
+const MAP2 = ['## CANAL D — Himalayas',
+  '- [ ] **A** — Dev — 4.2 — https://h.app/1 — remoto · Himalayas 2026-12-10',
+  '- [ ] **B** — Dev — 4.0 — https://h.app/2 — publicada 2026-12-01 · filt: 2026-12-20',
+  '- [ ] **C** — Dev — 4.0 — https://h.app/3 — remoto · Himalayas 2026-12-20',
+  '- [ ] **D** — Dev — 4.0 — https://h.app/4 — sin fecha',
+  '- [x] **E** — Dev — 4.0 — https://h.app/5 — aplicada 2026-12-01',
+  '- [~] **F** — Dev — 4.0 — https://h.app/6 — flag 2026-12-01',
+  '## CANAL Web', '- [ ] **G** — Dev — 4 — https://g.io/1 — filt:2026-11-01',
+  '## CANAL Web local', '- [ ] **H** — Contacto — https://h.io — borrador 2026-12-01'].join('\n');
+const e2 = expireRows(MAP2, 7, '2026-12-23');
+eq('expire: every pending >7 d (card date, posted date beats filt), never undated/applied/flag/Web/Web local',
+  [e2.expired, ...['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((c) => e2.text.split('\n').find((l) => l.includes(`**${c}**`)).slice(0, 5))],
+  [2, '- [x]', '- [x]', '- [ ]', '- [ ]', '- [x]', '- [~]', '- [ ]', '- [ ]']);
+eq('rowDate: posted › filt › latest other, never an "intento" date', [rowDate('x publicada 2026-12-01 filt: 2026-12-20'), rowDate('x filt:2026-12-05 2026-12-09'), rowDate('x intento 2026-12-22 · 2026-12-02'), rowDate('x')], ['2026-12-01', '2026-12-05', '2026-12-02', null]);
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed');
 process.exit(fail ? 1 : 0);

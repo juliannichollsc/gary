@@ -72,8 +72,9 @@ eq('registry: WTTJ + Magneto mapped with yes-markers (2026-12-18), Magneto prefe
 eq('Xpert Direct retired (2026-12-18)', [CONNECTIONS.some((c) => /xpert/i.test(c.site)), 'xpertdirect' in MORE_BOARDS], [false, false]);
 const sidebar = readFileSync('src/components/Sidebar.tsx', 'utf8');
 eq('Sidebar lists every beta connection with beta: true', beta.every((c) => new RegExp(`site: "${c.site}", url: "${c.loginUrl.replace(/[.?]/g, '\\$&')}"[^}]*beta: true`).test(sidebar)), true);
-const runner = readFileSync('engines/hunt-runner.mjs', 'utf8');
-eq('hunt-runner knows every adapter key → channel', Object.entries({ ...Object.fromEntries(Object.entries(SITES).map(([k, v]) => [k, v[0]])), ...MANUAL }).every(([k, ch]) => runner.includes(`${k}: '${ch}'`)), true);
+// 2026-12-23: the key → channel map moved to engines/_more-boards.mjs (region lanes m1/m2 of hunt-runner).
+const moreBoards = readFileSync('engines/_more-boards.mjs', 'utf8');
+eq('hunt-runner (via _more-boards) knows every adapter key → channel', Object.entries({ ...Object.fromEntries(Object.entries(SITES).map(([k, v]) => [k, v[0]])), ...MANUAL }).every(([k, ch]) => moreBoards.includes(`${k}: { channel: '${ch}'`)), true);
 const rust = readFileSync('src-tauri/src/data.rs', 'utf8');
 eq('Rust channel_of names every new channel', beta.every((c) => rust.includes(`Some("${c.site}")`)), true);
 
