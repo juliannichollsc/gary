@@ -180,8 +180,11 @@ keywords 45–90 s · ≤120 views/run (all jittered, from the shared board-swee
 The ≤7-day recency gate applies (card date when present, else the site's own date filter; unknown → "fecha sin verificar").
 
 ## 6. Hunt runner opt-in — `extraBoards`
-Lane b runs a board step ONLY if its key is listed in the generated (gitignored) `config/easyapply-filter.json →
-"extraBoards": ["torre", "occ", …]` — the LM writes it AFTER the user confirms which boards they logged into
-(absent = none run). The steps go before the `ats` step; each step's `channel` = the Conexiones name (metrics column /
+The hunt runner's REGION lanes run a board step ONLY if its key is listed in the generated (gitignored)
+`config/easyapply-filter.json → "extraBoards": ["torre", "occ", …]` — the LM writes it AFTER the user confirms which
+boards they logged into (absent = none run). Since 2026-12-23 (owner layout by blocks): `--lane m1` = Global +
+Latinoamérica, `--lane m2` = Centroamérica + Norteamérica + Europa + Asia-Pacífico (same groups as Conexiones,
+`engines/_more-boards.mjs`); in a parallel hunt T2 owns m1 and T3 owns m2 (+ Web). A board whose session expired prints
+LOGIN-NEEDED and the lane goes on with the rest. Each step's `channel` = the Conexiones name (metrics column /
 `## CANAL <name>` section of `data/offers-master.md`; Rust `channel_of` resolves the host or that header). Triage +
 merge as any board-sweep site (`source-boards` skill: two-way-fit gate, region-lock, ≤7 days), rows `apply: manual`.

@@ -1,6 +1,6 @@
 [package]
 name = "gary"
-version = "0.1.8"
+version = "0.1.9"
 description = "GARY — desktop copilot for job hunting"
 authors = ["Julián Nicholls"]
 license = "Apache-2.0"

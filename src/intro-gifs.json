@@ -1,0 +1,142 @@
+[
+ {
+  "style": "original",
+  "scene": "pelota",
+  "src": "/intro/original-pelota.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "original",
+  "scene": "ofertas",
+  "src": "/intro/original-ofertas.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "original",
+  "scene": "olfatea",
+  "src": "/intro/original-olfatea.gif",
+  "ms": 3380,
+  "smooth": false
+ },
+ {
+  "style": "original",
+  "scene": "alertas",
+  "src": "/intro/original-alertas.gif",
+  "ms": 3380,
+  "smooth": false
+ },
+ {
+  "style": "original",
+  "scene": "hola",
+  "src": "/intro/original-hola.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "chibi",
+  "scene": "pelota",
+  "src": "/intro/chibi-pelota.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "chibi",
+  "scene": "ofertas",
+  "src": "/intro/chibi-ofertas.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "chibi",
+  "scene": "olfatea",
+  "src": "/intro/chibi-olfatea.gif",
+  "ms": 3380,
+  "smooth": false
+ },
+ {
+  "style": "chibi",
+  "scene": "alertas",
+  "src": "/intro/chibi-alertas.gif",
+  "ms": 3380,
+  "smooth": false
+ },
+ {
+  "style": "chibi",
+  "scene": "hola",
+  "src": "/intro/chibi-hola.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "isotipo",
+  "scene": "tramado",
+  "src": "/intro/isotipo-tramado.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "isotipo",
+  "scene": "escaneo",
+  "src": "/intro/isotipo-escaneo.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "isotipo",
+  "scene": "mosaico",
+  "src": "/intro/isotipo-mosaico.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "isotipo",
+  "scene": "piezas",
+  "src": "/intro/isotipo-piezas.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "isotipo",
+  "scene": "radar",
+  "src": "/intro/isotipo-radar.gif",
+  "ms": 3360,
+  "smooth": false
+ },
+ {
+  "style": "geometrico",
+  "scene": "facetas",
+  "src": "/intro/geometrico-facetas.png",
+  "ms": 3200,
+  "smooth": true
+ },
+ {
+  "style": "geometrico",
+  "scene": "mirada",
+  "src": "/intro/geometrico-mirada.png",
+  "ms": 3200,
+  "smooth": true
+ },
+ {
+  "style": "geometrico",
+  "scene": "orejas",
+  "src": "/intro/geometrico-orejas.png",
+  "ms": 3200,
+  "smooth": true
+ },
+ {
+  "style": "geometrico",
+  "scene": "ofertas",
+  "src": "/intro/geometrico-ofertas.png",
+  "ms": 3360,
+  "smooth": true
+ },
+ {
+  "style": "geometrico",
+  "scene": "pulso",
+  "src": "/intro/geometrico-pulso.png",
+  "ms": 3200,
+  "smooth": true
+ }
+]

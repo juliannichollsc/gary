@@ -25,6 +25,16 @@ Du gibst einmal deinen Lebenslauf ein. Ab dann übernimmt GARY den mühsamen Tei
 
 Du sprichst mit GARY in natürlicher Sprache, und es arbeitet still im Hintergrund auf deinem eigenen Rechner.
 
+## ✨ Neu in 0.1.9
+
+- **Große Suchen laufen in bis zu 3 Terminals.** Starte eine *vollständige* Suche, und GARY öffnet weitere Chats nach Verbindungsblöcken — den Hauptblock im ersten, „Weitere Verbindungen" nach Region in den anderen —, jeder mit eigenem Agenten. GARY passt die Aufteilung an deinen Rechner an und öffnet ein Terminal erneut, wenn du es versehentlich schließt.
+- **Eine Angebotskarte und eine Metrikzeile**, auch mit mehreren Terminals; nichts geht verloren, wenn zwei gleichzeitig schreiben.
+- **Tokens werden gemessen, nicht geschätzt.** Jede Suche speichert die echten Tokens aller ihrer Terminals.
+- **Alte Angebote laufen ab.** Ein offenes Angebot, das älter als 7 Tage ist, wird zu Beginn und am Ende jeder Suche ausgeblendet (außer Angebote auf Karriereseiten der Unternehmen).
+- **Schneller und leichter:** Gmail-Alerts werden tageweise mit Cache gelesen, der Agent prüft kompakte Zusammenfassungen statt ganzer Dateien, und wiederkehrende Formularfragen werden aus deinem Profil beantwortet, bevor sie pausieren.
+- **Dein Look:** 13 Farbpaletten (dunkel und hell), 20 animierte Startbildschirme des Huskys, zufällig gewählt, und ein optionaler Modus „Husky in Hinweisen" (Standard: einfache Symbole).
+- **Deine Sprache:** Welche Terminal-KI du auch startest (Claude, Gemini, OpenCode, Codex…), sie antwortet in der Sprache der GARY-Oberfläche.
+
 ## ⬇️ Herunterladen & installieren (kein Coding nötig)
 
 Kein Entwickler? Du baust nichts. Geh zur **[Releases-Seite](https://github.com/juliannichollsc/gary/releases/latest)**, lade `GARY_x.y.z_x64-setup.exe` herunter und doppelklicke sie. Vorerst **nur Windows**.
@@ -68,6 +78,33 @@ CV aktualisieren (wird erneut in NotebookLM übernommen), Automatisierungs-Brows
 <p align="center"><img src="docs/assets/screenshots/settings.png" alt="Einstellungen" width="900"></p>
 
 ---
+
+## 🔌 Verbindungen & Kanäle
+
+GARY durchsucht nur die Seiten, **bei denen du in *Verbindungen* angemeldet bist** — es meldet sich nie für dich an, und eine Seite ohne Sitzung wird einfach übersprungen.
+
+| Block | Seiten |
+|---|---|
+| **Hauptverbindungen** | LinkedIn · Gmail (Job-Alerts beliebiger Seiten) · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover |
+| **Weitere Verbindungen · Global** | Torre · Wellfound · Welcome to the Jungle · Tecla · VanHack |
+| **Weitere Verbindungen · Lateinamerika** | OCC Mundial · Bumeran · Laborum · Catho · Magneto · ZonaJobs · Multitrabajos · Chiletrabajos · Trabajando · InfoJobs Brasil |
+| **Weitere Verbindungen · Mittelamerika, Nordamerika, Europa, Asien-Pazifik** | Konzerta · Tecoloco · ZipRecruiter · InfoJobs · StepStone · SEEK · Naukri |
+| **Ohne Anmeldung** | ATS-Boards tausender Unternehmen und öffentliche Jobbörsen (nur Titel, null KI-Tokens) · **Web**: Angebote auf den Karriereseiten der Unternehmen selbst, gefunden von deiner KI in der Sitzung · **Web lokal**: Initiativbewerbungen per E-Mail an Arbeitgeber in deiner Stadt (auf Wunsch, mit Tageslimit) |
+
+Das Bewerben bleibt bei dir: GARY füllt Formulare bis zum letzten Schritt aus und stoppt. Die einzigen genehmigten Ausnahmen, die selbst absenden, sind Bewerbungen innerhalb von Computrabajo, Dice und Hireline sowie die E-Mails von Web lokal (die Hälfte gesendet, die andere Hälfte als Entwurf; nie derselbe Arbeitgeber zweimal in 3 Monaten).
+
+## 🧪 Beta
+
+- **Weitere Verbindungen**: die meisten werden mit einer allgemeinen Regel geprüft, bis deine erste Anmeldung ihre Sitzung erkennt (Torre, Wellfound, Magneto und Welcome to the Jungle sind bereits erfasst). Tecla und VanHack öffnen nur das Angebot für dich.
+- **Parallele Terminals**: neu in dieser Version; live mit drei Terminals getestet und noch in Feinabstimmung.
+- Der E-Mail-Versand von **Web lokal** und der Modus **Husky in Hinweisen**.
+
+## 🗺️ Ausblick
+
+- **Temporäre Profile** für Freunde und Familie: eigener NotebookLM-Kontext, isolierte Dateien und Tabs, Löschen mit einem Klick — nie Bewerbungen mit deinen Konten.
+- **Beschäftigungsart** im Profil (Vollzeit, Teilzeit, Freelance) mit Filtern pro Seite und kostenlosen Freelance-Quellen (nur erfassen).
+- Ausstehende Live-Tests einiger Quellen (Indeed-Suche mit Sitzung, weitere internationale Börsen), bevor sie die Beta verlassen.
+- Entwürfe aller Bildschirme in der Pencil-Datei und Wochenberichte mit der Strategiebewertung des Agenten.
 
 ## Für Entwickler
 
@@ -116,9 +153,8 @@ GARY existiert, um **dir** zu helfen, den *richtigen* Job schneller zu finden �
 GARY dankt [`proyecto26/career-ops`](https://github.com/proyecto26/career-ops) — dem Jobsuche-Automatisierungsprojekt, mit dem wir den **Umfang zu einer vollständigen Desktop-Anwendung ausgebaut** haben, mit allem, was GARY heute bietet. Wir bauen auf dieser Grundlage auf und treiben ihre Reichweite weit voran.
 
 ## Status
-🚧 Aktive Entwicklung. Gebaut: Desktop-Shell, Chat-als-Terminal (PTY), eigene Titelleiste, Onboarding (Lebenslauf → NotebookLM-Ingestion → Rollenkarte), Angebotskarte, Metriken, Einstellungen (Browser-Steuerung), i18n in 5 Sprachen und die Rust-Befehlsschicht. Ausstehend: vollständige Engine-Verkabelung über CDP — siehe `CLAUDE.md` und `docs/career-ops-map.md`.
 
-> **⚠️ In Entwicklung.** GARY befindet sich noch in aktiver Entwicklung und im Test. Bisher wurde es nur unter **Windows**, in einer **Entwicklerumgebung**, gebaut und getestet — rechne mit Ecken und Kanten und nutze es nach eigenem Ermessen.
+**v0.1.9** — parallele Suchen nach Blöcken, gemessene Tokens, ausgeblendete abgelaufene Angebote, Paletten, zufällige Startbildschirme und die Oberflächensprache für jede Terminal-KI. Schritt für Schritt nach den Spezifikationen in `docs/specs/` gebaut.
 
 ## ⚖️ Haftungsausschluss
 
@@ -126,3 +162,7 @@ GARY ist freie Software, bereitgestellt **„wie besehen", ohne jegliche Gewähr
 
 ## Lizenz
 [Apache License 2.0](LICENSE) © 2026 Julián Nicholls ([@jnichollsc](https://github.com/jnichollsc)). Open Source — frei nutzbar, änderbar und teilbar; die Lizenz **verlangt den Erhalt der Namensnennung** und schützt den Namen „GARY".
+
+---
+
+📜 Suchst du die vorherige README? **[Zur alten Version](README.old.de.md)**.

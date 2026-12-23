@@ -67,7 +67,7 @@ for (const line of master.split('\n')) {
 
 // 3. runner state: when each step last ran + minutes
 const lastRun = {}, minutes = {};
-for (const f of existsSync(DIR) ? readdirSync(DIR).filter((x) => /^state-\d{4}-\d{2}-\d{2}-[ab]\.json$/.test(x)) : []) {
+for (const f of existsSync(DIR) ? readdirSync(DIR).filter((x) => /^state-\d{4}-\d{2}-\d{2}-[a-d]\.json$/.test(x)) : []) {
   try {
     const st = JSON.parse(read(`${DIR}/${f}`));
     for (const [id, s] of Object.entries(st.steps || {})) {
@@ -90,8 +90,14 @@ for (const c of CHANNELS) {
   const m = mapStats[c], remoteShare = m.rows ? m.remote / m.rows : null;
   let ran = Math.min(...(STEPS[c] || []).map((id) => daysSince(lastRun[id])));
   if (!Number.isFinite(ran) && series.length) ran = daysSince(recent.at(-1).date);   // before the runner existed: the last hunt
+  // Minutes per run (median of each of its steps, summed) and real offers per minute — hunt-runner orders lane b by it
+  // (owner-approved 2026-12-22: the first actionable offers come sooner; nothing is skipped by this, only reordered).
+  const med = (a) => { const x = [...a].sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : null; };
+  const mins = (STEPS[c] || []).map((id) => med(minutes[id] || [])).filter((v) => v != null);
+  const chMin = mins.length ? +mins.reduce((a, b) => a + b, 0).toFixed(1) : null;
   const stats = { runs: series.length, last4, avg4: avg4 == null ? null : +avg4.toFixed(1), zeroStreak, applied: m.applied, mapRows: m.rows,
-    remoteShare: remoteShare == null ? null : +remoteShare.toFixed(2), lastRunDaysAgo: Number.isFinite(ran) ? ran : null };
+    remoteShare: remoteShare == null ? null : +remoteShare.toFixed(2), lastRunDaysAgo: Number.isFinite(ran) ? ran : null,
+    minutes: chMin, yieldPerMin: chMin && avg4 != null ? +(avg4 / Math.max(chMin, 1)).toFixed(3) : null };
   let verdict = 'run', every = 0, why = '';
   if (ZERO_TOKEN.has(c)) { why = '0 tokens, API only — kept apart (title-only rows)'; }
   else if (series.length < 3) { why = 'not enough history yet'; }

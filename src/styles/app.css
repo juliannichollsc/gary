@@ -76,6 +76,7 @@ button { font-family: inherit; cursor: pointer; }
 .recents__item:hover { background: var(--surface-3); color: var(--text); }
 .recents__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recents__count { margin-left: 4px; font-variant-numeric: tabular-nums; color: var(--text-muted); font-weight: 400; }
+.recents__item--live { color: var(--text); align-items: center; }
 .recents__meta { flex-shrink: 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* Chats = terminales abiertas: fila con cerrar (2 clics: X → "¿Cerrar?") */
 .chatrow { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
@@ -83,6 +84,9 @@ button { font-family: inherit; cursor: pointer; }
 .chatrow--current .recents__item { color: var(--text); }
 .chatrow .recents__item:hover { background: transparent; }
 .chatrow__open { flex: 1; min-width: 0; }
+/* Reparto en paralelo: un motor de ESE chat pide algo al usuario (pausa, login, verificación) y el chat no está a la vista. */
+.chatrow__attn { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--warning);
+  box-shadow: 0 0 0 3px var(--warning-soft); }
 .chatrow__close {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; margin-right: 4px;
   padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted);
@@ -300,7 +304,17 @@ button.chip:hover { background: var(--surface-3); color: var(--text); }
 .badge--mono { font-family: var(--font-mono); text-transform: capitalize; }
 
 /* ---------- Chat (rediseño estilo Claude Desktop 2026-12-22) ---------- */
-.chat { display: flex; flex-direction: column; height: 100%; }
+.chat { display: flex; flex-direction: column; height: 100%; position: relative; }
+/* Inicio: flecha que apunta al botón Conexiones (abajo a la izquierda, en la barra lateral) — su punta queda a la altura
+   del botón; vaivén suave hacia él; quieta con movimiento reducido. */
+.chat__connarrow { position: absolute; left: 10px; bottom: 66px; display: inline-flex; align-items: flex-start; gap: 6px; padding: 0;
+  border: 0; background: none; color: var(--accent-text); font: 500 12.5px/1.2 var(--font-ui); cursor: pointer;
+  animation: connarrow-nudge 1.8s var(--ease-out) infinite; }
+.chat__connarrow span { padding-top: 0; }
+.chat__connarrow:hover { color: var(--accent-hover); }
+.chat__connarrow:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+@keyframes connarrow-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-6px); } }
+@media (prefers-reduced-motion: reduce) { .chat__connarrow { animation: none; } }
 .chathead { flex-shrink: 0; min-height: 52px; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5); }
 .chathead__title { font-size: 14px; font-weight: 500; color: var(--text-secondary); }
 .chat:not(.chat--home) .chathead { border-bottom: 1px solid var(--border); }
@@ -343,6 +357,7 @@ button.chip:hover { background: var(--surface-3); color: var(--text); }
 .chat--home .chat__term { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; }
 .chat--home .chat__main > .composer { max-width: 720px; padding: 0; }
 .chat__hello { display: flex; align-items: center; justify-content: center; gap: var(--space-4); flex-wrap: wrap; text-align: center; }
+.chat__conntip { max-width: 560px; margin: var(--space-4) auto 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); text-align: center; }
 .chat__mark { width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; }
 .chat__greeting { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.15; letter-spacing: -0.015em; color: var(--text); }
 .chat__homefoot { width: 100%; max-width: 720px; display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
@@ -386,6 +401,27 @@ button.chip:hover { background: var(--surface-3); color: var(--text); }
 .evcard .btn--sm { padding: 3px var(--space-3); }
 .evcard__x { display: inline-flex; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); flex-shrink: 0; }
 .evcard__x:hover { background: var(--surface-3); color: var(--text); }
+/* Ajustes → "Husky en los avisos" (opcional, 2026-12-23; src/evSprites.ts). Sin la opción, íconos (por defecto). Con ella,
+   el ícono de cada tarjeta pasa a ser el husky animado según el tono del aviso — listo · necesita tu respuesta · en pausa ·
+   buscando — y, si ChatView marca la tarjeta con data-kind, según el aviso exacto. Movimiento reducido → imagen quieta. */
+:root[data-ev-sprites] .evcard__icon {
+  width: 34px; height: 34px; image-rendering: pixelated;
+  background: var(--surface-3) url("/sprites/busca.gif") center / 30px no-repeat;
+}
+:root[data-ev-sprites] .evcard__icon > svg { display: none; }
+:root[data-ev-sprites] .evcard--success .evcard__icon { background-image: url("/sprites/listo.gif"); }
+:root[data-ev-sprites] .evcard--warning .evcard__icon { background-image: url("/sprites/pregunta.gif"); }
+:root[data-ev-sprites] .evcard--danger .evcard__icon { background-image: url("/sprites/pausa.gif"); }
+:root[data-ev-sprites] .evcard:is([data-kind="machine"], [data-kind="overload"], [data-kind="tabs"]) .evcard__icon { background-image: url("/sprites/pausa.gif"); }
+:root[data-ev-sprites] .evcard[data-kind="parallel"] .evcard__icon { background-image: url("/sprites/busca.gif"); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ev-sprites] .evcard__icon { background-image: url("/sprites/busca.png"); }
+  :root[data-ev-sprites] .evcard--success .evcard__icon { background-image: url("/sprites/listo.png"); }
+  :root[data-ev-sprites] .evcard--warning .evcard__icon { background-image: url("/sprites/pregunta.png"); }
+  :root[data-ev-sprites] .evcard--danger .evcard__icon,
+  :root[data-ev-sprites] .evcard:is([data-kind="machine"], [data-kind="overload"], [data-kind="tabs"]) .evcard__icon { background-image: url("/sprites/pausa.png"); }
+  :root[data-ev-sprites] .evcard[data-kind="parallel"] .evcard__icon { background-image: url("/sprites/busca.png"); }
+}
 .lanes { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .lanes__item {
   flex: 1 1 160px; min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); padding: 6px var(--space-3);
@@ -849,6 +885,10 @@ select.input:hover { border-color: var(--border-strong); }
 .offers--compact .offerrow__cotext { flex-direction: row; align-items: baseline; gap: var(--space-2); min-width: 0; white-space: nowrap; }
 .offers--compact .offerrow__role, .offers--compact .offerrow__meta { overflow: hidden; text-overflow: ellipsis; }
 .offers--compact .offerrow__company { font-size: 13px; }
+/* Títulos largos (2026-12-23): en una sola línea la empresa también se recorta con "…" — antes empujaba la fila y se
+   metía en la columna del score en ventanas angostas. La empresa cede hasta 60 % y el rol ocupa el resto. */
+.offers--compact .offerrow__company { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.offers--compact .offerrow__role { flex: 1 1 0; min-width: 0; }
 .segmented--icons .segmented__item { display: inline-flex; padding: 5px 8px; }
 .offers__keys {
   flex-shrink: 0; display: flex; gap: var(--space-4); padding: 6px var(--space-8);
@@ -889,9 +929,9 @@ select.input:hover { border-color: var(--border-strong); }
 .offerrow:hover::after, .offerrow--selected::after, .offerrow-wrap:hover + .offerrow-wrap .offerrow::after { opacity: 0; }
 .offerrow:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .offerrow--open { background: var(--surface-3); }
-.offerrow__co { display: flex; flex-direction: row; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.offerrow__co { display: flex; flex-direction: row; align-items: flex-start; gap: var(--space-2); min-width: 0; overflow: hidden; }
 .offerrow__cotext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.offerrow__company { font-size: 14px; font-weight: 500; color: var(--text); }
+.offerrow__company { font-size: 14px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
 .offerrow__role { font-size: 13px; color: var(--text-secondary); }
 .offerrow__meta { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
 .offerrow__action { display: flex; justify-content: flex-end; }
@@ -972,6 +1012,7 @@ select.input:hover { border-color: var(--border-strong); }
   width: min(480px, 86vw); height: auto; display: block; margin-bottom: var(--space-4);
   image-rendering: pixelated; user-select: none;
 }
+.intro__loader--smooth { image-rendering: auto; }   /* flat geometric loops are vector-smooth (APNG) */
 .intro__mark {
   width: 132px; height: 132px; display: none; align-items: center; justify-content: center;
   border-radius: var(--radius-full); background: var(--accent-soft); margin-bottom: var(--space-5);
@@ -1084,3 +1125,40 @@ select.input:hover { border-color: var(--border-strong); }
   .settings__keyrow { flex-direction: column; align-items: stretch; }
   .settings__keyrow .settings__cc, .settings__keyrow .field { flex: 1 1 auto; width: 100%; }
 }
+
+/* Ajustes → Paleta de colores (2026-12-23). Cada tarjeta = radio nativo + miniaturas oscura/clara pintadas con los
+   colores de ESA paleta (no con los tokens activos), tira de la paleta original y nombre. */
+.palgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--space-3); }
+.palcard { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer;
+  transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+.palcard:hover { border-color: var(--border-strong); }
+.palcard--on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.palcard__radio { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.palcard:has(.palcard__radio:focus-visible) { box-shadow: var(--focus-ring); border-color: var(--accent); }
+.palcard__thumbs { display: grid; gap: 4px; }
+.palthumb { position: relative; display: flex; height: 46px; border: 1px solid; border-radius: var(--radius-sm); overflow: hidden; }
+.palthumb__side { width: 22%; }
+.palthumb__body { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; }
+.palthumb__line { height: 4px; width: 62%; border-radius: 2px; }
+.palthumb__line--short { width: 40%; opacity: 0.9; }
+.palthumb__card { margin-top: auto; display: flex; justify-content: flex-end; padding: 2px; border: 1px solid; border-radius: 4px; }
+.palthumb__btn { font: 600 9px/1 var(--font-ui); padding: 3px 6px; border-radius: 3px; }
+.palthumb__tag { position: absolute; top: 4px; right: 6px; font: 500 9px/1 var(--font-ui); }
+.palcard__swatch { display: flex; height: 8px; border-radius: var(--radius-full); overflow: hidden; }
+.palcard__swatch > span { flex: 1; }
+.palcard__name { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  font-size: 13px; color: var(--text); padding: 0 2px; }
+.palcard__current { font-size: 11px; color: var(--accent-text); }
+@media (prefers-reduced-motion: reduce) { .palcard { transition: none; } }
+
+/* Ajustes → Husky en los avisos: interruptor + vista previa (quieta si está apagado) */
+.evsprites { align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.evsprites__label { font-size: 13.5px; color: var(--text); }
+.evsprites__states { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--space-3); margin: 0; }
+.evsprites__state { margin: 0; display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.evsprites__state img { width: 64px; height: 64px; image-rendering: pixelated; }
+.evsprites__state figcaption { font-size: 12.5px; color: var(--text-secondary); text-align: center; }
+.evsprites__sample { max-width: 420px; }
+.evsprites__sample .evcard { animation: none; }

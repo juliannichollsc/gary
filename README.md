@@ -25,6 +25,16 @@ You give it your CV once. From then on, GARY does the tedious part of the job hu
 
 You chat with GARY in plain language, and it works quietly in the background on your own computer.
 
+## ✨ What's new in 0.1.9
+
+- **Big searches split across up to 3 terminals.** Ask for a *Complete* search and GARY opens extra chats by blocks of connections — the main block in the first, "More connections" by region in the others — each with its own agent. GARY sizes the split to your computer and reopens a terminal if you close it by mistake.
+- **One offers map and one metrics row, whatever the split.** Every terminal adds to the same files; nothing is lost when two write at once.
+- **Tokens are measured, not guessed.** Each search records the real tokens used by all its terminals.
+- **Old offers expire.** A pending offer older than 7 days is hidden at the start and at the end of every search (company career pages excepted).
+- **Faster and lighter:** Gmail alerts are read by calendar day with a cache, the agent triages compact summaries instead of whole files, and recurring application questions are answered from your profile before they pause a form.
+- **Your look:** 13 color palettes (dark and light versions), 20 animated boot screens of the husky picked at random, and an optional "husky in notices" mode (plain icons stay the default).
+- **Your language:** whatever terminal AI you start (Claude, Gemini, OpenCode, Codex…), it answers in the language GARY's interface is set to.
+
 ## ⬇️ Download & install (no coding required)
 
 Not a developer? You don't build anything. Go to the **[Releases page](https://github.com/juliannichollsc/gary/releases/latest)**, download `GARY_x.y.z_x64-setup.exe` (Windows) or `GARY_x.y.z_amd64.deb` / `.AppImage` (Ubuntu), and install it.
@@ -79,6 +89,33 @@ Update your CV (it re-ingests into NotebookLM), start/stop the automation browse
 <p align="center"><img src="docs/assets/screenshots/settings.png" alt="Settings" width="900"></p>
 
 ---
+
+## 🔌 Connections & channels
+
+GARY only maps the sites **you are signed into** in *Connections* — it never logs in for you, and a site without a session is simply skipped.
+
+| Block | Sites |
+|---|---|
+| **Main connections** | LinkedIn · Gmail (job alerts from any site) · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover |
+| **More connections · Global** | Torre · Wellfound · Welcome to the Jungle · Tecla · VanHack |
+| **More connections · Latin America** | OCC Mundial · Bumeran · Laborum · Catho · Magneto · ZonaJobs · Multitrabajos · Chiletrabajos · Trabajando · InfoJobs Brasil |
+| **More connections · Central America, North America, Europe, Asia-Pacific** | Konzerta · Tecoloco · ZipRecruiter · InfoJobs · StepStone · SEEK · Naukri |
+| **No login needed** | ATS boards of thousands of companies and public job boards (title only, zero AI tokens) · **Web**: offers published on companies' own career pages, found by your AI in the session · **Web local**: spontaneous applications by e-mail to employers in your city (on request, capped per day) |
+
+Applying stays yours: GARY fills forms up to the last step and stops. The only owner-approved exceptions that send on their own are Computrabajo, Dice and Hireline in-platform applications and the Web local e-mails (half sent, half left as drafts, never the same employer twice in 3 months).
+
+## 🧪 Beta
+
+- **More connections**: most are checked with a generic rule until your first login maps their session (Torre, Wellfound, Magneto and Welcome to the Jungle are already mapped). Tecla and VanHack only open the offer for you.
+- **Parallel terminals**: new in this release; tested live with three terminals, still being tuned.
+- **Web local** e-mail outreach and the **husky in notices** mode.
+
+## 🗺️ Roadmap
+
+- **Temporary profiles** for friends and family: their own NotebookLM context, isolated files and tabs, one-click delete — never applying with your accounts.
+- **Job type** in your profile (full time, part time, freelance) with per-site filters and free freelance sources (map only).
+- Live tests still pending for some sources (Indeed search with session, more international boards) before they leave beta.
+- Designs of every screen in the Pencil file and weekly hunt reports with the agent's own strategy review.
 
 ## For developers
 
@@ -160,9 +197,8 @@ GARY exists to help **you** find the *right* job faster — **not** to break web
 GARY gives credit to [`proyecto26/career-ops`](https://github.com/proyecto26/career-ops) — the job-search automation project with which we **expanded the scope into a full desktop application**, bringing everything GARY offers today. We build on that foundation and take its reach much further.
 
 ## Status
-🚧 Active development. Built: desktop shell, chat-as-terminal (PTY), custom titlebar, onboarding (CV → NotebookLM ingest → role map), offers map, metrics, settings (browser control), 5-language i18n, and the Rust command layer. Pending: full engine wiring over CDP — see `CLAUDE.md` and `docs/career-ops-map.md`.
 
-> **⚠️ Work in progress.** GARY is still under active development and testing. So far it has only been built and tested on **Windows**, in a **developer environment** — expect rough edges, and use it at your own discretion.
+**v0.1.9** — parallel searches by blocks, measured tokens, expired offers hidden, palettes, random boot screens and the interface language for every terminal AI. Built step by step from the specs in `docs/specs/`.
 
 ## ⚖️ Disclaimer & liability
 
@@ -170,3 +206,7 @@ GARY is free software provided **"as is", without warranty of any kind**, under 
 
 ## License
 [Apache License 2.0](LICENSE) © 2026 Julián Nicholls ([@jnichollsc](https://github.com/jnichollsc)). Open source — free to use, modify and share; the license **requires keeping attribution** and protects the "GARY" name.
+
+---
+
+📜 Looking for the previous README? **[Read the old version](README.old.md)**.

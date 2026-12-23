@@ -25,6 +25,16 @@ Le das tu CV una sola vez. A partir de ahí, GARY hace por ti la parte tediosa d
 
 Conversas con GARY en lenguaje natural, y él trabaja en silencio en segundo plano, en tu propio computador.
 
+## ✨ Novedades de la 0.1.9
+
+- **Las búsquedas grandes se reparten en hasta 3 terminales.** Pide una búsqueda *Completa* y GARY abre más chats por bloques de conexiones —el bloque principal en el primero y "Más conexiones" por región en los otros—, cada uno con su propio agente. GARY ajusta el reparto a tu equipo y reabre una terminal si la cierras por error.
+- **Un solo mapa de ofertas y una sola fila de métricas**, aunque trabajen varias terminales; nada se pierde si dos escriben a la vez.
+- **Los tokens se miden, no se estiman.** Cada búsqueda registra los tokens reales de todas sus terminales.
+- **Las ofertas viejas vencen.** Una oferta pendiente de más de 7 días se oculta al empezar y al terminar cada búsqueda (salvo las de páginas de empleo de empresas).
+- **Más rápido y liviano:** las alertas de Gmail se leen por día con caché, el agente revisa resúmenes compactos en vez de archivos enteros y las preguntas que se repiten en los formularios se responden desde tu perfil antes de que pausen.
+- **Tu estilo:** 13 paletas de color (oscura y clara), 20 arranques animados del husky elegidos al azar y un modo opcional "husky en los avisos" (por defecto, íconos simples).
+- **Tu idioma:** la IA que inicies en la terminal (Claude, Gemini, OpenCode, Codex…) te responde en el idioma de la interfaz de GARY.
+
 ## ⬇️ Descargar e instalar (sin programar)
 
 ¿No eres desarrollador? No tienes que compilar nada. Entra a la **[página de Releases](https://github.com/juliannichollsc/gary/releases/latest)**, descarga `GARY_x.y.z_x64-setup.exe` y haz doble clic. Por ahora **solo Windows**.
@@ -68,6 +78,33 @@ Actualizas tu CV (se re-ingesta en NotebookLM), inicias/detienes el navegador de
 <p align="center"><img src="docs/assets/screenshots/settings.png" alt="Ajustes" width="900"></p>
 
 ---
+
+## 🔌 Conexiones y canales
+
+GARY solo mapea los sitios **en los que iniciaste sesión** en *Conexiones*: nunca inicia sesión por ti, y un sitio sin sesión simplemente se salta.
+
+| Bloque | Sitios |
+|---|---|
+| **Conexiones principales** | LinkedIn · Gmail (alertas de empleo de cualquier sitio) · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover |
+| **Más conexiones · Global** | Torre · Wellfound · Welcome to the Jungle · Tecla · VanHack |
+| **Más conexiones · Latinoamérica** | OCC Mundial · Bumeran · Laborum · Catho · Magneto · ZonaJobs · Multitrabajos · Chiletrabajos · Trabajando · InfoJobs Brasil |
+| **Más conexiones · Centroamérica, Norteamérica, Europa, Asia-Pacífico** | Konzerta · Tecoloco · ZipRecruiter · InfoJobs · StepStone · SEEK · Naukri |
+| **Sin iniciar sesión** | Tableros ATS de miles de empresas y bolsas públicas (solo título, cero tokens de IA) · **Web**: ofertas publicadas en las páginas de empleo de las propias empresas, encontradas por tu IA en la sesión · **Web local**: postulaciones espontáneas por correo a empleadores de tu ciudad (a pedido, con tope diario) |
+
+Postular sigue siendo tuyo: GARY llena los formularios hasta el último paso y se detiene. Las únicas excepciones aprobadas que envían solas son las postulaciones dentro de Computrabajo, Dice y Hireline y los correos de Web local (la mitad se envía, la otra mitad queda en borradores; nunca el mismo empleador dos veces en 3 meses).
+
+## 🧪 Beta
+
+- **Más conexiones**: la mayoría se verifica con una regla genérica hasta que tu primer inicio de sesión mapea su sesión (Torre, Wellfound, Magneto y Welcome to the Jungle ya están mapeadas). Tecla y VanHack solo te abren la oferta.
+- **Terminales en paralelo**: nuevas en esta versión; probadas en vivo con tres terminales y todavía en ajuste.
+- El envío de correos de **Web local** y el modo **husky en los avisos**.
+
+## 🗺️ Plan a futuro
+
+- **Perfiles temporales** para amigos y familia: su propio contexto en NotebookLM, archivos y pestañas aislados y borrado con un clic; nunca se postula con tus cuentas.
+- **Tipo de empleo** en tu perfil (tiempo completo, medio tiempo, freelance) con filtros por sitio y fuentes freelance gratuitas (solo mapear).
+- Pruebas en vivo pendientes de algunas fuentes (búsqueda de Indeed con sesión, más bolsas internacionales) antes de salir de beta.
+- Diseño de todas las pantallas en el archivo de Pencil e informes semanales con la evaluación de estrategia del propio agente.
 
 ## Para desarrolladores
 
@@ -116,9 +153,8 @@ GARY existe para ayudarte **a ti** a encontrar el empleo *correcto* más rápido
 GARY le da crédito a [`proyecto26/career-ops`](https://github.com/proyecto26/career-ops) — el proyecto de automatización de búsqueda de empleo con el cual **escalamos el alcance hacia una app de escritorio completa**, con todo lo que GARY ofrece hoy. Partimos de esa base y llevamos su alcance mucho más lejos.
 
 ## Estado
-🚧 Desarrollo activo. Construido: shell de escritorio, chat-como-terminal (PTY), barra de título personalizada, onboarding (CV → ingesta en NotebookLM → mapa de roles), mapa de ofertas, métricas, ajustes (control del navegador), i18n en 5 idiomas y la capa de comandos en Rust. Pendiente: cableado completo de los engines sobre CDP — ver `CLAUDE.md` y `docs/career-ops-map.md`.
 
-> **⚠️ En desarrollo.** GARY sigue en desarrollo y pruebas activas. Hasta ahora solo se ha compilado y probado en **Windows**, en un **entorno de desarrollador** — espera detalles ásperos y úsalo bajo tu propio criterio.
+**v0.1.9** — búsquedas en paralelo por bloques, tokens medidos, ofertas vencidas ocultas, paletas, arranques aleatorios y el idioma de la interfaz para cualquier IA de la terminal. Construido paso a paso a partir de las especificaciones de `docs/specs/`.
 
 ## ⚖️ Descargo de responsabilidad
 
@@ -126,3 +162,7 @@ GARY es software libre entregado **"tal cual", sin garantía de ningún tipo**, 
 
 ## Licencia
 [Apache License 2.0](LICENSE) © 2026 Julián Nicholls ([@jnichollsc](https://github.com/jnichollsc)). Código abierto — libre de usar, modificar y compartir; la licencia **obliga a mantener la atribución** y protege el nombre "GARY".
+
+---
+
+📜 ¿Buscas el README anterior? **[Lee la versión anterior](README.old.es.md)**.

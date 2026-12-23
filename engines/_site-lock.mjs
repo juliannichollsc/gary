@@ -11,9 +11,10 @@
 // Every engine — and every ad-hoc probe script the LM writes — MUST take it before touching a site.
 // Usage: import { acquireSiteLock } from './_site-lock.mjs'; await acquireSiteLock('dice.com');
 // ============================================================================
-import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { admit, lockAlive, onAbort } from './_machine-guard.mjs';
+import { tryCreateLock, releaseLock } from './_pid-lock.mjs';
 
 const DIR = 'output/locks';
 const CDP_HTTP = `http://127.0.0.1:${process.env.CDP_PORT || process.env.GARY_BROWSER_PORT || '9333'}`;
@@ -32,18 +33,19 @@ export async function acquireSiteLock(site, opts = {}) {
   const domain = regDomain(String(site).replace(/^https?:\/\//, '').split('/')[0]);
   mkdirSync(DIR, { recursive: true });
   const file = path.join(DIR, `${domain}.lock`);
-  if (existsSync(file)) {
-    try {
-      const l = JSON.parse(readFileSync(file, 'utf8'));
-      if (l.pid !== process.pid && lockAlive(l)) {
-        console.error(`⛔ Another bot is already working on ${domain} (pid ${l.pid}, since ${l.started}: ${l.cmd}).`
-          + ` One bot per site — wait for it to finish, then run this one.`);
-        process.exit(3);
-      }
-    } catch { /* unreadable → stale */ }
+  const meta = JSON.stringify({ pid: process.pid, started: new Date().toISOString(), cmd: path.basename(process.argv[1] || '') + ' ' + process.argv.slice(2).join(' '), ...(opts.http ? { kind: 'http' } : {}) });
+  // Atomic since 2026-12-22 (_pid-lock: create WITH content via link(), guarded takeover of a stale lock): with up to 3
+  // GARY terminals launching engines, two bots could both take one site. A live owner — or a lock being written right
+  // now — → exit 3 (the runner retries it later); a stale lock (dead pid / before the last boot / our own pid) → taken.
+  const r = tryCreateLock(file, meta, (l) => l.pid === process.pid || !lockAlive(l));
+  if (!r.ok) {
+    const l = r.owner;
+    console.error(l ? `⛔ Another bot is already working on ${domain} (pid ${l.pid}, since ${l.started}: ${l.cmd}).`
+      + ` One bot per site — wait for it to finish, then run this one.`
+      : `⛔ Another bot is taking ${domain} right now. One bot per site — run this one when it finishes.`);
+    process.exit(3);
   }
-  writeFileSync(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString(), cmd: path.basename(process.argv[1] || '') + ' ' + process.argv.slice(2).join(' '), ...(opts.http ? { kind: 'http' } : {}) }));
-  const release = () => { try { if (JSON.parse(readFileSync(file, 'utf8')).pid === process.pid) unlinkSync(file); } catch {} };
+  const release = () => releaseLock(file);
   process.on('exit', release);
   // A bot killed mid-run (Ctrl-C, timeout, overload stop) would leave its tabs open in the automation Chrome —
   // they pile up and eat RAM (part of the 2026-11-10 freeze). On ABORT only, close the tabs of THIS site that

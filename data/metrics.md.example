@@ -16,6 +16,14 @@
     deterministas (`engines/*.mjs` por CDP/WebFetch) son token-free → cuentan 0. Si en una sesión no hubo
     LLM de búsqueda (solo engines + trabajo de repo), `tokens=0`. Solo se instrumenta lo medible; si el
     main-loop no está instrumentado y solo hizo trabajo de repo, no se imputa al hunt.
+  - **Cómo se obtiene `tokens` (2026-12-23): MEDIDO, no estimado.** Cada `merge-offers.mjs --session …` (al terminar
+    CADA canal) y el cierre `hunt-parallel.mjs --end` reescriben `tokens` con el uso REAL de las transcripciones del CLI
+    (`engines/hunt-tokens.mjs`): TODAS las terminales del proyecto (T1, T2, T3 y las reiniciadas) desde el inicio de la
+    búsqueda, cada respuesta una sola vez. `tokens` = entrada + escrituras de caché + salida; las RELECTURAS de caché (el
+    mismo contexto leído en cada turno) se informan aparte y no se suman. El modelo = los modelos usados, unidos con `+`.
+    Con un CLI sin transcripción legible (gemini, opencode…) valen los reportes de cada terminal (`--add-tokens`,
+    `hunt-parallel --done --tokens`), que se SUMAN en la misma fila. Invariantes de la fila: `real` = suma de las
+    columnas · `real ≤ total` · `tokens` = suma de todas las terminales.
   - Sourcing recency: por defecto el hunt filtra ofertas de la última semana (ventana configurable).
   - SOURCES (fixed set, one column each): LinkedIn · Gmail · Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover · ATS · Bolsas · Web · Web local.
     (`ATS` = jobs del scanner zero-token `engines/scan.mjs` en tableros ATS de EMPRESAS (Greenhouse/Lever/Ashby/…), aparte

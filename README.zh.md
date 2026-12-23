@@ -25,6 +25,16 @@
 
 你用自然语言与 GARY 对话，它则在你自己的电脑上安静地在后台工作。
 
+## ✨ 0.1.9 新功能
+
+- **大型搜索最多分到 3 个终端。** 发起*完整*搜索时，GARY 会按连接分块打开更多聊天——主块在第一个，"更多连接"按地区放在其他终端——每个都有自己的智能体。GARY 会按你的电脑性能决定拆分数量，误关的终端会被重新打开。
+- **无论几个终端，只有一张职位地图和一行指标**；两个终端同时写入也不会丢数据。
+- **令牌是测量的，不是估算的。** 每次搜索都会记录其所有终端实际使用的令牌。
+- **旧职位会过期。** 超过 7 天的待处理职位会在每次搜索开始和结束时隐藏（公司官网招聘页上的职位除外）。
+- **更快更轻：** 按天读取 Gmail 提醒并缓存；智能体审阅精简摘要而非整个文件；表单中反复出现的问题会在暂停前从你的资料中预先作答。
+- **你的风格：** 13 套配色（深色和浅色）、20 个随机播放的哈士奇启动动画，以及可选的"提示中的哈士奇"模式（默认是简单图标）。
+- **你的语言：** 无论你在终端启动哪个 AI（Claude、Gemini、OpenCode、Codex……），它都会用 GARY 界面的语言回答。
+
 ## ⬇️ 下载与安装（无需编程）
 
 不是开发者？你什么都不用编译。前往 **[Releases 页面](https://github.com/juliannichollsc/gary/releases/latest)**，下载 `GARY_x.y.z_x64-setup.exe` 并双击。目前**仅支持 Windows**。
@@ -68,6 +78,33 @@ GARY 读取你的简历，推导出你真正能投递的**角色族**以及每�
 <p align="center"><img src="docs/assets/screenshots/settings.png" alt="设置" width="900"></p>
 
 ---
+
+## 🔌 连接与渠道
+
+GARY 只搜索你**在"连接"中已登录**的网站——它从不替你登录，没有会话的网站会被直接跳过。
+
+| 分块 | 网站 |
+|---|---|
+| **主要连接** | LinkedIn · Gmail（任意网站的职位提醒）· Indeed · GetOnBoard · Himalayas · Computrabajo · Dice · Hireline · Glassdoor · Dover |
+| **更多连接 · 全球** | Torre · Wellfound · Welcome to the Jungle · Tecla · VanHack |
+| **更多连接 · 拉丁美洲** | OCC Mundial · Bumeran · Laborum · Catho · Magneto · ZonaJobs · Multitrabajos · Chiletrabajos · Trabajando · InfoJobs Brasil |
+| **更多连接 · 中美洲、北美、欧洲、亚太** | Konzerta · Tecoloco · ZipRecruiter · InfoJobs · StepStone · SEEK · Naukri |
+| **无需登录** | 数千家公司的 ATS 职位板和公共招聘网站（仅标题，零 AI 令牌）· **Web**：你的 AI 在会话中找到的、公司官网招聘页上发布的职位 · **本地 Web**：按需向你所在城市的雇主发送主动求职邮件（有每日上限） |
+
+投递始终由你决定：GARY 填写表单到最后一步就停止。仅有的经批准可自动发送的例外是 Computrabajo、Dice 和 Hireline 站内申请，以及本地 Web 邮件（一半发送，一半留作草稿；3 个月内同一雇主只联系一次）。
+
+## 🧪 测试版
+
+- **更多连接**：大多数在你首次登录映射其会话之前使用通用规则检查（Torre、Wellfound、Magneto 和 Welcome to the Jungle 已映射）。Tecla 和 VanHack 只为你打开职位。
+- **并行终端**：本版本新增；已用三个终端实测，仍在调整。
+- **本地 Web** 邮件发送和**提示中的哈士奇**模式。
+
+## 🗺️ 未来计划
+
+- 为朋友和家人提供**临时档案**：独立的 NotebookLM 上下文、隔离的文件和标签页、一键删除——绝不使用你的账户投递。
+- 在档案中加入**工作类型**（全职、兼职、自由职业），按网站筛选，并接入免费的自由职业来源（仅映射）。
+- 部分来源（带会话的 Indeed 搜索、更多国际招聘网站）在退出测试版前仍需实测。
+- 在 Pencil 文件中设计所有界面，并提供包含智能体自身策略评估的每周报告。
 
 ## 面向开发者
 
@@ -116,9 +153,8 @@ GARY 的存在是为了帮助**你**更快找到*合适*的工作 —— **而�
 GARY 向 [`proyecto26/career-ops`](https://github.com/proyecto26/career-ops) 致谢 —— 我们正是借助这个求职自动化项目，**把其范围扩展成了一款完整的桌面应用**，也就是 GARY 今天所提供的一切。我们在这一基础之上继续构建，并把它的覆盖范围推进得更远。
 
 ## 状态
-🚧 积极开发中。已完成：桌面外壳、聊天即终端（PTY）、自定义标题栏、引导流程（简历 → 导入 NotebookLM → 角色地图）、职位地图、指标、设置（浏览器控制）、5 种语言的 i18n，以及 Rust 命令层。待完成：通过 CDP 完整接线各引擎 —— 见 `CLAUDE.md` 和 `docs/career-ops-map.md`。
 
-> **⚠️ 开发中。** GARY 仍在积极开发和测试中。目前仅在 **Windows** 上、以**开发者环境**构建和测试过 —— 请预期会有粗糙之处，并自行斟酌使用。
+**v0.1.9** —— 按分块并行搜索、测量令牌、隐藏过期职位、配色方案、随机启动动画，以及适用于任意终端 AI 的界面语言。依据 `docs/specs/` 中的规格逐步构建。
 
 ## ⚖️ 免责声明
 
@@ -126,3 +162,7 @@ GARY 是根据 Apache-2.0 许可证 **"按原样"提供、不附带任何形式�
 
 ## 许可证
 [Apache License 2.0](LICENSE) © 2026 Julián Nicholls（[@jnichollsc](https://github.com/jnichollsc)）。开源 —— 可自由使用、修改和分享；该许可证**要求保留署名**并保护「GARY」这一名称。
+
+---
+
+📜 想看之前的 README？**[阅读旧版本](README.old.zh.md)**。

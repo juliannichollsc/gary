@@ -5,7 +5,7 @@
 // Estricto a propósito: el marcador debe ABRIR la línea (tras el margen del TUI), así un doc o skill que el agente
 // muestre en pantalla y que mencione `⏸ <SITE>-NEEDS-ANSWERS` no dispara una tarjeta falsa.
 
-export type ChatEventKind = "step" | "needs" | "human" | "login" | "machine" | "overload" | "tabs" | "machine-ok";
+export type ChatEventKind = "step" | "needs" | "human" | "login" | "machine" | "overload" | "tabs" | "machine-ok" | "parallel" | "goal";
 export type ChatEventTone = "success" | "warning" | "danger" | "muted";
 
 export interface ChatEvent {
@@ -13,9 +13,11 @@ export interface ChatEvent {
   kind: ChatEventKind;
   tone: ChatEventTone;
   site?: string;      // canal / sitio (LinkedIn, Indeed…)
-  lane?: string;      // carril del hunt-runner (a · b · c)
+  lane?: string;      // carril del hunt-runner (a · b · c · d = postulación · m1/m2 = Más conexiones por región)
   status?: string;    // status del paso (ok, paused, login-needed, blocked…)
   detail?: string;    // texto breve tras el marcador (sin JSON)
+  nonce?: string;     // reparto en paralelo: id de la sesión que la app reclama (hunt-parallel --claim)
+  count?: number;     // reparto en paralelo: terminales pedidas
 }
 
 // eslint-disable-next-line no-control-regex
@@ -32,7 +34,7 @@ const field = (json: string, name: string) => new RegExp(`"${name}"\\s*:\\s*"([^
 const STEP_TONE: Record<string, ChatEventTone> = {
   ok: "success", "advisor-skip": "muted", "nothing-to-do": "muted", budget: "muted",
   paused: "warning", "login-needed": "warning", "site-busy": "muted", "over-budget": "muted",
-  blocked: "danger", overload: "danger", error: "danger",
+  blocked: "danger", overload: "danger", error: "danger", "goal-skip": "muted",
 };
 
 export function parseEventLine(raw: string): ChatEvent | null {
@@ -43,9 +45,18 @@ export function parseEventLine(raw: string): ChatEvent | null {
   let m = /^✔\s*HUNT-STEP-DONE\s+(\{.*)$/.exec(line);
   if (m) {
     const lane = field(m[1], "lane"), id = field(m[1], "id"), site = field(m[1], "channel"), status = field(m[1], "status");
-    if (!lane || !site || !status || !/^[abc]$/.test(lane)) return null; // el texto de un doc ("{json}") no cuenta
+    if (!lane || !site || !status || !/^([a-d]|m[12])$/.test(lane)) return null; // el texto de un doc ("{json}") no cuenta
     return { key: `step:${lane}:${id ?? site}:${status}`, kind: "step", tone: STEP_TONE[status] ?? "danger", site, lane, status };
   }
+  // ⇶ GARY-PARALLEL {"nonce":"<16 hex>","terminals":3,"row":"…"} — T1 pide repartir la búsqueda (engines/hunt-parallel.mjs).
+  // La tarjeta sólo dispara el CLAIM: la app valida el nonce contra el archivo de sesión que sólo ese motor escribe.
+  m = /^⇶\s*GARY-PARALLEL\s+(\{.*)$/.exec(line);
+  if (m) {
+    const nonce = field(m[1], "nonce"), n = /"terminals"\s*:\s*([23])\b/.exec(m[1])?.[1];
+    if (!nonce || !/^[a-f0-9]{16}$/.test(nonce) || !n) return null;
+    return { key: `parallel:${nonce}`, kind: "parallel", tone: "success", nonce, count: +n };
+  }
+  if (/^🎯\s*HUNT-GOAL-REACHED\b/.test(line)) return { key: "goal", kind: "goal", tone: "success", detail: line.replace(/^🎯\s*HUNT-GOAL-REACHED\s*/, "").slice(0, 160) };
   m = /^⏸\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-NEEDS-ANSWERS\b\s*(.*)$/.exec(line);
   if (m) return { key: `needs:${m[1]}`, kind: "needs", tone: "warning", site: siteName(m[1]), detail: m[2].slice(0, 160) };
   m = /^⏸\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-LOGIN-NEEDED\b/.exec(line);

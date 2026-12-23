@@ -11,9 +11,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { MessageSquare, Map, Briefcase, Sparkles, BarChart, Settings, Sun, Moon, Loader, Check, Search, Plus, Globe, X } from "../icons";
 import { StatusDot } from "./ui";
 import { openInBrowser, checkSiteLogin, startBrowser, browserStatus, loadSettings, DEFAULTS, type BrowserId } from "../settings";
-import { loadMetrics, type Hunt } from "../metrics";
+import { loadMetrics, loadHuntRuns, type Hunt } from "../metrics";
 import type { Offer } from "../views/OffersView";
-import { useReloadOnFocus } from "../hooks";
+import { useReloadOnFocus, useLivePoll, keepIfSame } from "../hooks";
+import { visibleOffers } from "../offerVisibility";
 import { useToast } from "../toast";
 import { useT, useLang, type Lang } from "../i18n";
 import type { Theme } from "../theme";
@@ -21,7 +22,11 @@ import type { Theme } from "../theme";
 export type ViewId = "chat" | "offers" | "interviews" | "onboarding" | "metrics" | "settings";
 
 // Un chat = una terminal (sesión PTY propia). `title` = lo primero que se le pidió; `agent` = el CLI detectado.
-export type ChatMeta = { key: number; title: string | null; agent: string | null; autoStart: boolean };
+// `cli` / `prompt` = arranque de una terminal del reparto en paralelo (2026-12-22); `attention` = un motor de ese chat
+// pide algo al usuario (pausa, login, verificación) mientras el chat no está a la vista.
+export type ChatMeta = { key: number; title: string | null; agent: string | null; autoStart: boolean;
+                         cli?: string | null; prompt?: string | null; attention?: boolean;
+                         par?: number };   // worker terminal of a parallel hunt (2 | 3) → `hunt-parallel --left` on close
 export const MAX_CHATS = 3; // mismo tope que MAX_SESSIONS en src-tauri/src/main.rs
 
 // Locked nav order (SESSION-CONTEXT): Chat → Offers → Interviews → Onboarding → Metrics; Settings lives in the
@@ -168,11 +173,17 @@ export function Sidebar({
   // el agente pudo registrar un hunt o mergear ofertas mientras tanto).
   const [hunts, setHunts] = useState<Hunt[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  // ¿Hay una búsqueda corriendo HOY? (algún paso de un carril del hunt-runner en running/waiting)
+  const [live, setLive] = useState(false);
   const loadSide = useCallback(() => {
-    loadMetrics().then((m) => setHunts(m.hunts)).catch(() => setHunts([]));
-    if (inTauri()) invoke<Offer[]>("read_offers").then((o) => setOffers(o ?? [])).catch(() => setOffers([]));
+    loadMetrics().then((m) => setHunts(keepIfSame(m.hunts))).catch(() => setHunts([]));
+    if (inTauri()) invoke<Offer[]>("read_offers").then((o) => setOffers(keepIfSame(visibleOffers(o)))).catch(() => setOffers([]));
+    const today = new Date().toLocaleDateString("sv");
+    loadHuntRuns().then((r) => setLive(r.ok && r.data.runs.some((run) => run.date === today
+      && run.steps.some((st) => st.status === "running" || st.status === "waiting")))).catch(() => setLive(false));
   }, []);
   useReloadOnFocus(loadSide);
+  useLivePoll(loadSide);
   useEffect(() => { loadSide(); }, [view, loadSide]);
   // Cerrar un chat mata su agente → doble clic: la X pasa a "¿Cerrar?" y sólo el segundo clic cierra.
   const [confirmClose, setConfirmClose] = useState<number | null>(null);
@@ -180,7 +191,11 @@ export function Sidebar({
   const agentLabel = (a: string | null) => (a ? a[0].toUpperCase() + a.slice(1) : t("sb.chat.noagent"));
 
   const toApply = offers.filter((o) => o.status === "pendiente" && o.score >= 4).length;
-  const recentHunts = [...hunts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+  // La búsqueda EN CURSO entra a la lista en cuanto escribe su fila (primer merge) y se actualiza en vivo; las demás
+  // pasan a "Previas". Sin búsqueda corriendo: "Recientes", como antes.
+  const sortedHunts = [...hunts].sort((a, b) => b.date.localeCompare(a.date));
+  const liveHunt = live && sortedHunts[0]?.date.startsWith(new Date().toLocaleDateString("sv")) ? sortedHunts[0] : null;
+  const recentHunts = (liveHunt ? sortedHunts.slice(1) : sortedHunts).slice(0, 3);
   const activeOffers = offers.filter((o) => o.status === "activa").slice(0, 3);
 
   // Popover: Esc o clic fuera lo cierran; otra vista puede pedir abrirlo (OPEN_CONNS_EVENT).
@@ -354,6 +369,7 @@ export function Sidebar({
                   <button className="recents__item chatrow__open" onClick={() => onOpenChat?.(c.key)}
                           aria-current={current ? "page" : undefined} title={c.title ?? undefined}>
                     <span className="recents__text">{c.title ?? t("sb.chat.untitled").replace("{n}", String(i + 1))}</span>
+                    {c.attention && <span className="chatrow__attn" role="status" title={t("sb.chat.attention")} aria-label={t("sb.chat.attention")} />}
                     <span className="recents__meta">{agentLabel(c.agent)}</span>
                   </button>
                   <button className={`chatrow__close ${confirmClose === c.key ? "chatrow__close--confirm" : ""}`}
@@ -376,9 +392,19 @@ export function Sidebar({
             ))}
           </section>
         )}
+        {liveHunt && (
+          <section className="recents" aria-labelledby="recents-live-h">
+            <h2 className="recents__head" id="recents-live-h">{t("sb.live")}</h2>
+            <button className="recents__item recents__item--live" onClick={() => onOpenHunt(liveHunt.date)}>
+              <StatusDot status="success" pulse />
+              <span className="recents__text">{t("sb.hunt").replace("{date}", shortDate(liveHunt.date, lang))}</span>
+              <span className="recents__meta">{t("sb.hunt.real").replace("{n}", String(liveHunt.real))}</span>
+            </button>
+          </section>
+        )}
         {recentHunts.length > 0 && (
           <section className="recents" aria-labelledby="recents-hunts-h">
-            <h2 className="recents__head" id="recents-hunts-h">{t("sb.recent")}</h2>
+            <h2 className="recents__head" id="recents-hunts-h">{t(liveHunt ? "sb.previous" : "sb.recent")}</h2>
             {recentHunts.map((h) => (
               <button key={h.date} className="recents__item" onClick={() => onOpenHunt(h.date)}>
                 <span className="recents__text">{t("sb.hunt").replace("{date}", shortDate(h.date, lang))}</span>

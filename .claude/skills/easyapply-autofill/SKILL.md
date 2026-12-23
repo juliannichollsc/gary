@@ -46,6 +46,12 @@ questions to re-answer. Regression test: `node engines/field-types.test.mjs` (ad
 4. **Never:** press Next with a required field empty, invent/pick an option at random, or abandon a half-filled form
    silently — if it can't be resumed, tell the user the exact pending question.
 Reference implementation: `engines/indeed-apply.mjs` (`pause`, `--resume`) + `engines/field-types.mjs`.
+5. **Fewer pauses — pre-answer what forms already asked (2026-12-22):** before an apply batch run
+   `node engines/known-questions.mjs [--site indeed|computrabajo|linkedin]` (0 tokens; labels only, from the pending
+   files; file names and human checks excluded) → answer the recurring questions from the RAG in ONE query → write ONLY
+   what the RAG states as `[{ "re": "<re from output/known-questions.json>", "value": "…" }]` → pass it as `--answers`
+   on the FIRST run (`indeed-apply`, `computrabajo-apply`, `apply-from-linkedin`); delete it after the run. A value of the
+   wrong shape is still refused (`field-types.mjs`) → the normal pause; anything the RAG lacks stays out → asked as above.
 
 ## AI-detection traps & human checks (MANDATORY — owner order 2026-11-18)
 Employers plant traps to catch bots/AI. GARY's rule (STRICT fill — `apply-from-linkedin --answers`; `apply-fields.fillForm` `{ strict }`):

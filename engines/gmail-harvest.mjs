@@ -25,7 +25,7 @@
 //   e-mail (title · company · location) so engines/offer-reader.mjs can pre-filter it with 0 requests before reading
 //   the offer page logged out.
 import { chromium } from 'playwright';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { acquireSiteLock } from './_site-lock.mjs';
 await acquireSiteLock('google.com');   // ONE bot per site + machine budget (anti-block, anti-freeze) — see _site-lock.mjs
 
@@ -69,6 +69,17 @@ const BASE_FILTER = DEFAULT_QUERY.replace(/^newer_than:\d+d\s*/, '');
 const filterPart = ANY_SITE ? ANY_FILTER : BASE_FILTER;
 const query = arg('--query', `newer_than:${days}d ${filterPart}`);
 const dayQuery = (n) => `${n === 1 ? 'newer_than:1d' : `newer_than:${n}d older_than:${n - 1}d`} ${filterPart}`;
+// --cache-days (with --by-day; owner-approved 2026-12-22, optimization judge): searches CALENDAR days (Gmail `after:` /
+// `before:` with the local day's epoch seconds) and keeps each FINISHED day's harvest in output/gmail-harvest/
+// day-<date>-u<acct>[-any].json — a past day's alerts don't change, so the next hunt only searches today + the days it
+// has not harvested yet (~1–2 searches instead of 7: fewer Gmail page loads, ~6–7 min saved on daily hunts). The window
+// is today + the `--days` previous calendar days (≥ the old 7×24 h); offer-reader keeps its own ≤7-day gate and dedup.
+// Without the flag: the previous rolling newer_than/older_than searches, unchanged.
+const CACHE_DAYS = BY_DAY && process.argv.includes('--cache-days');
+const ymd = (d) => d.toLocaleDateString('sv');
+const calDay = (i, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+const calQuery = (d) => { const b = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); return `after:${Math.floor(d / 1000)} before:${Math.floor(b / 1000)} ${filterPart}`; };
+const dayCache = (d) => `${OUT_DIR}/day-${ymd(d)}-u${acct}${ANY_SITE ? '-any' : ''}.json`;
 
 // Anchor hrefs we treat as real job offers (filters out unsubscribe/tracking chrome).
 const OFFER_RE = /(linkedin\.com\/(comm\/)?jobs\/view|linkedin\.com\/jobs\/view|indeed\.com\/(viewjob|rc\/clk)|computrabajo\.com|getonbrd\.com\/jobs|jobs\.lever\.co|boards\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.ashbyhq\.com|apply\.workable\.com|wellfound\.com\/jobs|glassdoor\.[a-z.]+\/job)/i;
@@ -181,7 +192,7 @@ async function harvest(q, day = null) {
         if (/google\.com\/url\?/.test(href) && m) url = decodeURIComponent(m[1]);
         if (!isOffer(url)) continue;
         // Dedupe by URL minus tracking query string (--any-site: by the unwrapped target, keeping id params).
-        const key = ANY_SITE ? keyOf(unwrap(url)) : url.split('?')[0].replace(/\/$/, '');
+        const key = offerKey(url);
         const prev = seen.get(key);
         if (prev) {                                      // same offer linked again in the card → keep the richest text
           if (text.length > (prev.text || '').length) prev.text = text;
@@ -203,6 +214,8 @@ async function harvest(q, day = null) {
   console.log(`  → ${offers.length - before} new offer links${day ? ` from day ${day}` : ''}`);
   return true;
 }
+// The dedup key of an offer link (same rule for a live search and the day cache).
+function offerKey(url) { return ANY_SITE ? keyOf(unwrap(url)) : url.split('?')[0].replace(/\/$/, ''); }
 // Same offer behind different tracking links: host + path, keeping only id-like params (jk, jobId, gh_jid, …).
 function keyOf(url) {
   try {
@@ -214,7 +227,26 @@ function keyOf(url) {
   } catch { return url; }
 }
 
-if (BY_DAY) {
+if (CACHE_DAYS) {
+  let searched = 0;
+  for (let i = 0; i <= days; i++) {
+    const d = calDay(i), f = dayCache(d);
+    if (i > 0 && existsSync(f)) {                    // a finished day already harvested → reuse it, no Gmail search
+      try {
+        const c = JSON.parse(readFileSync(f, 'utf8'));
+        let n = 0;
+        for (const o of c.offers || []) { const k = offerKey(o.url); if (!seen.has(k)) { seen.set(k, o); offers.push(o); n++; } }
+        console.log(`  day ${ymd(d)}: ${n} offer links from the cache (no Gmail search)`);
+        continue;
+      } catch { /* unreadable → search it again */ }
+    }
+    if (searched++) await nap(20, 40);               // gentle between day searches
+    const before = offers.length;
+    if (!(await harvest(calQuery(d), ymd(d)))) { console.log(`  (day ${ymd(d)}: no result list — skipped, not cached)`); continue; }
+    if (i > 0) writeFileSync(f, JSON.stringify({ day: ymd(d), account: acct, anySite: ANY_SITE, harvestedAt: new Date().toISOString(), offers: offers.slice(before) }));
+  }
+  console.log(`  ${searched} Gmail search(es) this run · ${days + 1 - searched} day(s) from the cache`);
+} else if (BY_DAY) {
   for (let n = 1; n <= days; n++) {
     if (!(await harvest(dayQuery(n), n))) console.log(`  (day ${n}: no result list — skipped)`);
     if (n < days) await nap(20, 40);                 // gentle between day searches (same as the old day-by-day script)
@@ -226,10 +258,10 @@ if (BY_DAY) {
 }
 
 // Output.
-const stamp = new Date().toISOString().slice(0, 10);
+const stamp = new Date().toLocaleDateString('sv');   // LOCAL day (2026-12-22: hunt-runner/offer-reader/advisor use the local day — UTC made after-19:00 runs miss this file)
 mkdirSync(OUT_DIR, { recursive: true });
 const outFile = `${OUT_DIR}/offers-${stamp}.json`;
-writeFileSync(outFile, JSON.stringify({ harvestedAt: new Date().toISOString(), query: BY_DAY ? `by-day ×${days}: ${filterPart}` : query, anySite: ANY_SITE, count: offers.length, offers }, null, 2));
+writeFileSync(outFile, JSON.stringify({ harvestedAt: new Date().toISOString(), query: CACHE_DAYS ? `calendar days (today + ${days}, cached): ${filterPart}` : BY_DAY ? `by-day ×${days}: ${filterPart}` : query, anySite: ANY_SITE, count: offers.length, offers }, null, 2));
 
 const bySite = {};
 for (const o of offers) { let h = '?'; try { h = new URL(unwrap(o.url)).hostname.replace(/^www\./, ''); } catch {} bySite[h] = (bySite[h] || 0) + 1; }

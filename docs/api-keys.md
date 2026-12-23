@@ -54,10 +54,11 @@ Only useful if you look for jobs **in the UK or remote for UK employers** — Re
    job search") and accept the terms. *ES: llena el formulario corto y acepta los términos.*
 3. Your **API key** appears on the page / arrives by e-mail. It looks like `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
    *ES: la clave aparece en la página o llega por correo.*
-4. In GARY: **Ajustes → Claves de fuentes** → save it under the id **`reed`**. Until the Settings screen lists a Reed
-   field, use the environment variable `GARY_REED_KEY` (see "Running the engines from your own terminal" below) or add
-   `"reed": "…"` to `source-keys.json` by hand. *ES: guárdala con el id `reed`; mientras Ajustes no muestre el campo de
-   Reed, usa la variable `GARY_REED_KEY` o agrégala a mano en `source-keys.json`.*
+4. In GARY: **Ajustes → Claves de fuentes → "Reed API key — reed.co.uk (UK)"** → paste it and save (or the environment
+   variable `GARY_REED_KEY`, see "Running the engines from your own terminal" below). *ES: pégala en Ajustes → Claves
+   de fuentes → "Reed API key" y guarda.*
+   Free (checked 2026-12-23): the key is self-serve with a free Reed account; no paid tier is mentioned. If Reed ever
+   asks for payment, the source is removed (free sources only).
 5. Tell GARY in the chat to **enable Reed** — it sets `enabled: true` on the Reed entry of `portals.yml` (it ships
    disabled because it needs your key). *ES: pídele a GARY en el chat que active Reed.*
 

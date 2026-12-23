@@ -327,7 +327,7 @@ async function main() {
   const items = [];
   const inFiles = arg('--in', '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!inFiles.length && !flag('--linkedin-cards')) {
-    const def = `${OUT}/offers-${new Date().toISOString().slice(0, 10)}.json`;
+    const def = [localDay(), new Date().toISOString().slice(0, 10)].map((d) => `${OUT}/offers-${d}.json`).find((f) => existsSync(f)) || `${OUT}/offers-${localDay()}.json`;   // local day first (gmail-harvest names it so since 2026-12-22); UTC = older harvests
     if (existsSync(def)) inFiles.push(def);
   }
   for (const f of inFiles) {

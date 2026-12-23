@@ -17,7 +17,9 @@ user's personal browser. Never applies. Candidate facts come from `config/profil
 
 **THE flow (owner order 2026-12-16 — volume recovery; the canonical rule is in CLAUDE.md "volume recovery"):**
 ```
-node engines/gmail-harvest.mjs --days 7 --by-day --any-site     # 7 days, one Gmail search per day, EVERY site
+node engines/gmail-harvest.mjs --days 7 --by-day --any-site --cache-days   # one Gmail search per CALENDAR day, EVERY site;
+#   --cache-days (hunt-runner default since 2026-12-22): finished days come from output/gmail-harvest/day-<date>-u<acct>-any.json
+#   → only today + the days not harvested yet are searched (without it: the previous rolling 24-h searches)
 node engines/offer-reader.mjs --in output/gmail-harvest/offers-<date>.json   # non-LinkedIn: read LOGGED OUT, 0 tokens
 # → LM triages output/gmail-harvest/reader-<date>.json (survivors + JD excerpt) → offers map + metrics (Gmail column)
 #   … the logged-in LinkedIn search + Easy Apply (source-linkedin) …
